@@ -43,11 +43,11 @@ class FakeClock:
 
 
 class FixedNews:
-    """Offers the same headline, today's match and results (or none) every time."""
+    """Offers the same headline, today's matches and results (or none) every time."""
 
-    def __init__(self, headline="", match="", results=()):
+    def __init__(self, headline="", matches=(), results=()):
         self.headline = headline
-        self.match = match
+        self.matches = list(matches)
         self.results = list(results)
 
     def refresh(self):
@@ -57,7 +57,10 @@ class FixedNews:
         return self.headline
 
     def todays_match(self):
-        return self.match
+        return self.matches[0] if self.matches else ""
+
+    def todays_matches(self):
+        return self.matches
 
     def recent_results(self):
         return self.results

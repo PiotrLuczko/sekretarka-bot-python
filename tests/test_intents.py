@@ -1,6 +1,6 @@
 import unittest
 
-from sekretarkabot.intents import asks_about_result, asks_for_joke
+from sekretarkabot.intents import asks_about_result, asks_about_schedule, asks_for_joke
 
 
 class ResultQuestionTest(unittest.TestCase):
@@ -14,6 +14,21 @@ class ResultQuestionTest(unittest.TestCase):
         for text in ["jak się masz?", "idę na mecz", "Legia wygrała, super"]:
             with self.subTest(text=text):
                 self.assertFalse(asks_about_result(text))
+
+
+class ScheduleQuestionTest(unittest.TestCase):
+    def test_recognizes_questions_about_todays_matches(self):
+        for text in ["A jakie są mecze?", "jakie dziś mecze?", "Sekretarka, kto dziś gra?",
+                     "o której gra Skra?", "kiedy gra Legia?", "jest dziś jakiś mecz?",
+                     "jaki mecz dzisiaj?"]:
+            with self.subTest(text=text):
+                self.assertTrue(asks_about_schedule(text))
+
+    def test_ignores_other_lines(self):
+        for text in ["idę na jakiś mecz", "mecz był super", "kto to jest?",
+                     "kiedy jest urlop?", "jak się masz?"]:
+            with self.subTest(text=text):
+                self.assertFalse(asks_about_schedule(text))
 
 
 class JokeRequestTest(unittest.TestCase):

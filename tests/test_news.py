@@ -129,6 +129,20 @@ class MatchTest(unittest.TestCase):
 
         self.assertEqual(news.todays_match(), MATCH)
 
+    def test_todays_matches_lists_each_announced_match_once(self):
+        other = "PlusLiga: Asseco Resovia - Jastrzębski Węgiel"
+        news = create_news(FeedSource(rss(MATCH_ANNOUNCEMENT, f"{other}. Gdzie oglądać?",
+                                          MATCH_ANNOUNCEMENT, SPORT)))
+        news.refresh()
+
+        self.assertEqual(news.todays_matches(), [MATCH, other])
+
+    def test_yesterdays_announcements_are_not_todays_matches(self):
+        news = create_news(FeedSource(rss(MATCH_ANNOUNCEMENT, published=NOON - datetime.timedelta(days=1))))
+        news.refresh()
+
+        self.assertEqual(news.todays_matches(), [])
+
     def test_yesterdays_announcement_is_not_todays_match(self):
         news = create_news(FeedSource(rss(MATCH_ANNOUNCEMENT, published=NOON - datetime.timedelta(days=1))))
         news.refresh()

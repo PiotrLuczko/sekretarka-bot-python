@@ -6,9 +6,10 @@ import random
 from .ai import (CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE,
                  JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN,
                  ROLE_REMINDER, STATEMENT_ENDING,
-                 SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION,
+                 SYSTEM_PROMPT, TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
+                 TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION,
                  build_chat, tidy_reply, with_user_note)
-from .intents import asks_about_result, asks_for_joke
+from .intents import asks_about_result, asks_about_schedule, asks_for_joke
 from .safety import IN_CHARACTER_FALLBACKS, correction_for
 
 log = logging.getLogger("sekretarkabot.responder")
@@ -87,9 +88,11 @@ class Responder:
         return self._generate_in_role(messages, backend, bot_nick, history)
 
     def _requested_instruction(self, line):
-        """For a line asking for a result or a joke, or "" for any other."""
+        """For a line asking for a result, today's matches or a joke, or "" for any other."""
         if asks_about_result(line):
             return self._results_instruction()
+        if asks_about_schedule(line):
+            return self._todays_matches_instruction()
         if asks_for_joke(line):
             return f"{ROLE_REMINDER} {JOKE_REQUEST}"
         return ""
@@ -100,6 +103,12 @@ class Responder:
         if not results:
             return f"{ROLE_REMINDER} {RESULTS_UNKNOWN}"
         return f"{ROLE_REMINDER} {RESULTS_HINT.format(results='; '.join(results))}"
+
+    def _todays_matches_instruction(self):
+        matches = self.news.todays_matches()
+        if not matches:
+            return f"{ROLE_REMINDER} {TODAYS_MATCHES_UNKNOWN}"
+        return f"{ROLE_REMINDER} {TODAYS_MATCHES_HINT.format(matches='; '.join(matches))}"
 
     def _reply_instruction(self, topic, match, extras):
         # a match reminder or topic question is the whole point of such a

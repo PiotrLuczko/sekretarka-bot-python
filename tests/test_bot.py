@@ -281,7 +281,7 @@ MATCH = "Tauron Liga: Skra Bełchatów - Warta Zawiercie"
 
 class MatchBuddyTest(unittest.TestCase):
     def create_bot_with_buddy(self, backend, chance=100):
-        bot = create_bot(backend, news=FixedNews(match=MATCH))
+        bot = create_bot(backend, news=FixedNews(matches=[MATCH]))
         bot.channels[CHANNEL].update(match_buddy="PepsiFan", match_buddy_chance=chance)
         return bot
 

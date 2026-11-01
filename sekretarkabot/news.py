@@ -26,6 +26,7 @@ MAX_HEADLINE_CHARS = 200
 MAX_SUMMARY_CHARS = 400
 MAX_RESULT_AGE = 3 * 24 * 3600  # seconds; "what was the score" means a recent match
 MAX_RESULTS = 8                 # newest first; enough for a matchday, short enough for a prompt
+MAX_TODAYS_MATCHES = 10         # a full matchday across the feeds, short enough for a prompt
 USER_AGENT = "Mozilla/5.0 (compatible; SekretarkaBot)"
 
 # A flirty, joking bot must not quip about deaths, violence or disasters, so
@@ -101,11 +102,15 @@ class News:
 
     def todays_match(self):
         """A random match announced for today, e.g. "Tauron Liga: Skra - Warta", or ""."""
-        today = datetime.datetime.fromtimestamp(self.clock()).date()
-        matches = [match_in(item.title) for items in self._fresh_items() for item in items
-                   if item.published and item.published.astimezone().date() == today]
-        matches = [match for match in matches if match]
+        matches = self.todays_matches()
         return random.choice(matches) if matches else ""
+
+    def todays_matches(self):
+        """Every match announced for today, each once, at most MAX_TODAYS_MATCHES."""
+        today = datetime.datetime.fromtimestamp(self.clock()).date()
+        matches = (match_in(item.title) for items in self._fresh_items() for item in items
+                   if item.published and item.published.astimezone().date() == today)
+        return list(dict.fromkeys(match for match in matches if match))[:MAX_TODAYS_MATCHES]
 
     def recent_results(self):
         """Score sentences from the last few days' sport leads, newest first,

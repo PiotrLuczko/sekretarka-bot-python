@@ -2,6 +2,7 @@ import unittest
 
 from sekretarkabot.ai import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
                               QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
+                              TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
                               STATEMENT_ENDING,
                               SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT,
                               TOPIC_QUESTION)
@@ -19,10 +20,10 @@ OUT_OF_ROLE = "Jako model językowy nie mam uczuć."
 HEADLINE = "Polscy siatkarze na podium. W ostatnim meczu wygrali z Ukrainą"
 
 
-def create_responder(call_limit=100, asks_question=False, headline="", results=()):
+def create_responder(call_limit=100, asks_question=False, headline="", results=(), matches=()):
     return Responder(ReplyGuard(protected_texts=ALL_PROMPTS),
                      SlidingWindowLimiter(call_limit, 60),
-                     FixedNews(headline, results=results),
+                     FixedNews(headline, matches=matches, results=results),
                      should_ask_question=lambda: asks_question)
 
 
@@ -98,10 +99,10 @@ ALWAYS_CHEEKY = ReplyChances(cheeky=100)
 ALWAYS_JOKING = ReplyChances(joke=100)
 
 
-def reply_turn(history=HISTORY, is_toned_down=False, results=(), **options):
+def reply_turn(history=HISTORY, is_toned_down=False, results=(), matches=(), **options):
     """The closing user turn the model gets for a reply."""
     backend = ScriptedBackend(GOOD)
-    create_responder(results=results).reply(backend, history, BOT, is_toned_down=is_toned_down,
+    create_responder(results=results, matches=matches).reply(backend, history, BOT, is_toned_down=is_toned_down,
                                             **options)
     return backend.last_user_turn
 
@@ -158,6 +159,23 @@ class MatchResultTest(unittest.TestCase):
 
     def test_other_lines_get_no_results(self):
         self.assertNotIn("wynik", reply_turn(results=self.RESULTS))
+
+
+class TodaysMatchesTest(unittest.TestCase):
+    QUESTION = [("ala", "Sekretarka, a jakie są dziś mecze?")]
+    MATCHES = ["Tauron Liga: Skra Bełchatów - Warta Zawiercie",
+               "PlusLiga: Asseco Resovia - Jastrzębski Węgiel"]
+
+    def test_question_about_matches_gets_todays_matches(self):
+        turn = reply_turn(self.QUESTION, matches=self.MATCHES)
+
+        self.assertIn(TODAYS_MATCHES_HINT.format(matches="; ".join(self.MATCHES)), turn)
+
+    def test_without_matches_the_model_is_told_it_knows_none(self):
+        self.assertIn(TODAYS_MATCHES_UNKNOWN, reply_turn(self.QUESTION))
+
+    def test_other_lines_get_no_matches(self):
+        self.assertNotIn(self.MATCHES[0], reply_turn(matches=self.MATCHES))
 
 
 class NewsTest(unittest.TestCase):

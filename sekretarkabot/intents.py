@@ -10,6 +10,15 @@ RESULT_QUESTION_RE = re.compile(
     r"|jak\s+(poszlo|zagral\w*|sie\s+skonczyl\w*)|ile\s+(bylo|strzelil\w*)"
     r"|(wygral|przegral|zremisowal)\w*\s.*\?)")
 
+# "jakie są dziś mecze?", "jaki mecz?", "kto dziś gra?", "o której gra Skra?",
+# "kiedy gra Legia?", "jest dziś jakiś mecz?"; "idę na jakiś mecz" is not one
+SCHEDULE_QUESTION_RE = re.compile(
+    r"\bjaki(e)?\s+((sa|beda|jest|bedzie|dzis|dzisiaj|jutro)\s+)*mecz\w*"
+    r"|\bkto\s+((dzis|dzisiaj|jutro|teraz)\s+)?(gra|graja|zagra|zagraja)\b"
+    r"|\bo\s+ktorej\s+(jest|bedzie|gra\w*|zagra\w*|zaczyna\w*|mecz\w*)"
+    r"|\bkiedy\s+((gra|graja|zagra|zagraja)\b|(jest|bedzie)\s+mecz)"
+    r"|\b(jest|sa|bedzie|beda)\s+((dzis|dzisiaj|jutro)\s+)?((jakis|jakies)\s+)?mecz\w*[^?]*\?")
+
 # "opowiedz dowcip", "znasz jakiś kawał?", "rzuć suchara", "rozśmiesz mnie";
 # "kawał" is spelled out, so "daj kawałek ciasta" is not a request for one
 JOKE_REQUEST_RE = re.compile(
@@ -21,6 +30,11 @@ JOKE_REQUEST_RE = re.compile(
 def asks_about_result(text):
     """True for a question about how a match ended."""
     return bool(RESULT_QUESTION_RE.search(normalize_for_matching(text)))
+
+
+def asks_about_schedule(text):
+    """True for a question about which matches are on (today)."""
+    return bool(SCHEDULE_QUESTION_RE.search(normalize_for_matching(text)))
 
 
 def asks_for_joke(text):

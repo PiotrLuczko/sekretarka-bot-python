@@ -106,6 +106,13 @@ RESULTS_HINT = ("(Ktoś pyta o wynik meczu. Odpowiedz na podstawie tych świeży
                 "którego tu nie ma, powiedz wprost, że tego wyniku nie znasz - nie zgaduj.)")
 RESULTS_UNKNOWN = ("(Ktoś pyta o wynik meczu, a Ty nie znasz żadnych świeżych wyników - "
                    "powiedz to wprost, nie zgaduj i nie zmyślaj wyniku.)")
+# When someone asks which matches are on: the model knows no fixtures, so it
+# gets today's from the sport feeds' broadcast announcements, or is told it knows none.
+TODAYS_MATCHES_HINT = ("(Ktoś pyta o mecze. Dzisiejsze mecze z zapowiedzi transmisji: {matches}. "
+                       "Odpowiedz na ich podstawie; jeśli pytanie dotyczy innego dnia albo meczu, "
+                       "którego tu nie ma, powiedz wprost, że go nie znasz - nie zgaduj.)")
+TODAYS_MATCHES_UNKNOWN = ("(Ktoś pyta o mecze, a Ty nie znasz żadnych dzisiejszych meczów - "
+                          "powiedz to wprost, nie zgaduj i nie zmyślaj terminarza.)")
 # For the channel's match buddy (channels.conf), with a match from today's sport feeds.
 MATCH_REMINDER = ("(Tym razem zapytaj tę osobę, czy pamięta, że dziś jest mecz: {match} - "
                   "krótko i z kibicowskim entuzjazmem.)")
@@ -156,5 +163,6 @@ ENGAGE_INSTRUCTION = "Napisz teraz zaczepkę."
 
 ALL_PROMPTS = (SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT, ENGAGE_PROMPT, ROLE_REMINDER,
                NEWS_HINT, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT,
-               RESULTS_HINT, RESULTS_UNKNOWN, JOKE_REQUEST, JOKE_HINT,
+               RESULTS_HINT, RESULTS_UNKNOWN, TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
+               JOKE_REQUEST, JOKE_HINT,
                QUESTION_ENDING, STATEMENT_ENDING)
