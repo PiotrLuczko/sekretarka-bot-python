@@ -5,7 +5,7 @@ import threading
 import unittest
 
 from sekretarkabot.ai import SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT
-from sekretarkabot.bot import Bot, cheeky_chance_at
+from sekretarkabot.bot import REPLY_BURST_LIMIT, Bot, cheeky_chance_at
 from sekretarkabot.config import default_channel, default_ai_conf
 from sekretarkabot.invites import InvitedChannels
 from sekretarkabot.irc_client import WhoisResult
@@ -187,7 +187,6 @@ class FollowUpTest(unittest.TestCase):
 
     def talk_with_bot(self, bot, nick="ala"):
         self.assertTrue(mention_and_wait(bot, nick, "hej"))
-        bot.last_reply_to.clear()  # past the short flood guard
 
     def say(self, bot, nick, text):
         bot.on_message(nick, CHANNEL, text)
@@ -468,12 +467,32 @@ class RateLimitTest(unittest.TestCase):
         backend = ScriptedBackend("Pierwsza odpowiedź.", "Druga odpowiedź.")
         bot = create_bot(backend, max_replies_per_nick_per_hour=1)
         self.assertTrue(mention_and_wait(bot, "ala", "hej"))
-        bot.last_reply_to.clear()  # past the short flood guard
 
         bot.on_message("ala", CHANNEL, f"{BOT_NICK}, znowu ja")
         self.assertTrue(wait_until_idle(bot, CHANNEL))
 
         self.assertEqual(len(backend.requests), 1)
+
+
+    def test_quick_answer_to_the_bot_is_answered(self):
+        backend = ScriptedBackend("Pierwsza odpowiedź.", "Druga odpowiedź.")
+        bot = create_bot(backend)
+        self.assertTrue(mention_and_wait(bot, "ala", "hej"))
+
+        self.assertTrue(mention_and_wait(bot, "ala", "haha, no właśnie"))
+
+        self.assertEqual(len(backend.requests), 2)
+
+    def test_burst_of_mentions_is_cut_off(self):
+        answers = [f"Odpowiedź numer {number}." for number in range(REPLY_BURST_LIMIT + 1)]
+        bot = create_bot(ScriptedBackend(*answers))
+        for _ in range(REPLY_BURST_LIMIT):
+            self.assertTrue(mention_and_wait(bot, "ala", "hej"))
+
+        bot.on_message("ala", CHANNEL, f"{BOT_NICK}, hej")
+        self.assertTrue(wait_until_idle(bot, CHANNEL))
+
+        self.assertEqual(len(bot.sent), REPLY_BURST_LIMIT)
 
 
 class EngageTest(unittest.TestCase):

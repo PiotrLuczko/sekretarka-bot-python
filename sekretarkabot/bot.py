@@ -27,8 +27,11 @@ log = logging.getLogger("sekretarkabot")
 transcript = logging.getLogger("sekretarkabot.transcript")
 
 # Behavior tuning
-REPLY_FLOOD_SECONDS = 15        # min time between answers to the same person in a conv;
-                                # short, so a back-and-forth with the bot keeps flowing
+# Flood guard: a burst cap rather than a fixed gap, because in a lively back-and-forth
+# people answer the bot within seconds of its reply and must not be ignored for it
+REPLY_BURST_LIMIT = 4           # model answers to the same person in a conv...
+REPLY_BURST_WINDOW = 30         # ...within this many seconds
+CANNED_REPLY_GAP_SECONDS = 15   # min time between canned answers (refusals) to the same person
 CHAN_COOLDOWN_SECONDS = 180     # min time between unsolicited channel messages (butting in)
 DEFAULT_CONTEXT_MSGS = 50       # overridden by ai.conf context_messages
 MAX_BUFFERED_CHARS = 450
@@ -80,7 +83,8 @@ class Bot:
         self.msg_buffer = defaultdict(lambda: deque(maxlen=context_msgs))
         self.activity = ChannelActivity()
         self.conversations = OpenConversations()
-        self.last_reply_to = {}             # (conv, nick) -> ts
+        self.reply_bursts = SlidingWindowLimiter(REPLY_BURST_LIMIT, REPLY_BURST_WINDOW)
+        self.last_canned_reply_to = {}      # (conv, nick) -> ts
         self.last_chan_reply = {}           # chan -> ts
         self.last_engage = {}               # chan key -> ts
         self.pending = set()                # conv keys with an AI request in flight
@@ -173,17 +177,24 @@ class Bot:
         return conv.startswith(CHANNEL_PREFIXES)
 
     def _is_flooding(self, conv, nick):
+        return not self.reply_bursts.allows((conv, nick.lower()))
+
+    def _was_just_given_canned_reply(self, conv, nick):
         with self.lock:
-            last = self.last_reply_to.get((conv, nick.lower()), 0)
-        return time.time() - last < REPLY_FLOOD_SECONDS
+            last = self.last_canned_reply_to.get((conv, nick.lower()), 0)
+        return time.time() - last < CANNED_REPLY_GAP_SECONDS
 
     def _mark_replied(self, conv, nick):
-        now = time.time()
+        if nick:
+            self.reply_bursts.record((conv, nick.lower()))
+        if self.is_channel(conv):
+            with self.lock:
+                self.last_chan_reply[conv] = time.time()
+
+    def _mark_canned_replied(self, conv, nick):
         with self.lock:
-            if nick:
-                self.last_reply_to[(conv, nick.lower())] = now
-            if self.is_channel(conv):
-                self.last_chan_reply[conv] = now
+            self.last_canned_reply_to[(conv, nick.lower())] = time.time()
+        self._mark_replied(conv, nick)
 
     def _talked_with(self, conv, nick):
         if self.is_channel(conv):
@@ -401,9 +412,9 @@ class Bot:
 
     def _send_canned(self, conv, target, nick, reply):
         """Answer without the model, still rate-limited so it can't be used to flood."""
-        if self._is_flooding(conv, nick):
+        if self._is_flooding(conv, nick) or self._was_just_given_canned_reply(conv, nick):
             return
-        self._mark_replied(conv, nick)
+        self._mark_canned_replied(conv, nick)
         self._talked_with(conv, nick)
         self.buffer_message(conv, self.irc.nick, reply)
         self.send_lines(target, f"{nick}: {reply}" if self.is_channel(conv) else reply)
