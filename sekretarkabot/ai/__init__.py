@@ -1,5 +1,6 @@
 from .base import AIBackend, ChatBackend
-from .conversation import build_chat, tidy_reply, with_user_note
+from .conversation import (build_chat, first_sentences, tidy_reply, with_user_note,
+                           without_closing_question)
 from .llamacpp import LlamaCppBackend
 from .openrouter import OpenRouterBackend
 from .prompts import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, GENDER_NOTE,
@@ -34,6 +35,8 @@ __all__ = [
     "ENGAGE_PROMPT",
     "ENGAGE_INSTRUCTION",
     "build_chat",
+    "first_sentences",
+    "without_closing_question",
     "tidy_reply",
     "with_user_note",
     "OpenRouterBackend",

@@ -11,8 +11,9 @@ from sekretarkabot.invites import InvitedChannels
 from sekretarkabot.irc_client import WhoisResult
 from sekretarkabot.safety import (ENDLESS_TASK_REPLY, IN_CHARACTER_FALLBACKS,
                                   REFUSAL_REPLY, SELFHARM_REPLY)
-from sekretarkabot.genders import Gender, GenderBook
-from tests.fakes import FixedFixtures, FixedNews, ScriptedBackend
+from sekretarkabot.genders import Gender
+from sekretarkabot.storage import IN_MEMORY
+from tests.fakes import FixedFixtures, FixedNews, GatedBackend, ScriptedBackend
 
 CHANNEL = "#test"
 BOT_NICK = "Sekretarka"
@@ -39,7 +40,7 @@ def create_invited_channels(limit=10):
 
 
 def create_bot(backend, ignore=(), max_replies_per_nick_per_hour=40, invited=None,
-               accept_invites=True, news=None, genders=None):
+               accept_invites=True, news=None, api_keys=None):
     ai_conf = default_ai_conf()
     ai_conf.update(backend="fake", max_replies_per_nick_per_hour=max_replies_per_nick_per_hour)
     # engage off: random butting-in would make the tests non-deterministic;
@@ -48,7 +49,7 @@ def create_bot(backend, ignore=(), max_replies_per_nick_per_hour=40, invited=Non
     bot = Bot(
         channels={CHANNEL: channel},
         ai_conf=ai_conf,
-        api_keys={},
+        api_keys=api_keys or {},
         bot_conf={"server": "localhost", "port": 6667, "ssl": False, "nick": BOT_NICK,
                   "realname": BOT_NICK, "username": BOT_NICK,
                   "nickserv_password": NICKSERV_PASSWORD, "ignore": list(ignore),
@@ -57,7 +58,7 @@ def create_bot(backend, ignore=(), max_replies_per_nick_per_hour=40, invited=Non
         invited=invited if invited is not None else create_invited_channels(),
         news=news or FixedNews(),
         fixtures=FixedFixtures(),
-        genders=genders or GenderBook(),
+        stores=IN_MEMORY,
     )
     bot.sent = []
     bot.message_sent = threading.Event()
@@ -96,6 +97,16 @@ def mention_and_wait(bot, nick, text):
     return bot.message_sent.wait(ANSWER_TIMEOUT)
 
 
+def wait_for(condition):
+    """Wait until condition() holds (or the timeout passes); its final value."""
+    deadline = threading.Event()
+    for _ in range(int(ANSWER_TIMEOUT / 0.01)):
+        if condition():
+            return True
+        deadline.wait(0.01)
+    return condition()
+
+
 def wait_until_idle(bot, conv):
     """Wait for the in-flight AI request on conv to finish."""
     finished = threading.Event()
@@ -120,6 +131,26 @@ class AddressedMessageTest(unittest.TestCase):
 
         self.assertEqual(bot.sent, [(CHANNEL, GOOD)])
         self.assertEqual(bot.get_context(CHANNEL)[-1], (BOT_NICK, GOOD))
+
+    def test_line_written_while_a_reply_is_being_written_is_answered_next(self):
+        backend = GatedBackend(GOOD, "Druga odpowiedź.")
+        bot = create_bot(backend)
+        bot.on_message("ala", CHANNEL, f"{BOT_NICK}, hej")
+        self.assertTrue(backend.writing.wait(ANSWER_TIMEOUT))
+
+        bot.on_message("ala", CHANNEL, f"{BOT_NICK}, a jakie są dziś mecze?")
+        backend.gate.set()
+
+        self.assertTrue(wait_for(lambda: len(bot.sent) == 2))
+        self.assertIn("jakie są dziś mecze", backend.requests[-1][-1]["content"])
+
+    def test_answer_names_whom_it_is_for_when_others_are_talking(self):
+        bot = create_bot(ScriptedBackend(GOOD))
+        bot.on_message("ola", CHANNEL, "a ja dziś piekę ciasto")
+
+        self.assertTrue(mention_and_wait(bot, "ala", "co słychać?"))
+
+        self.assertEqual(bot.sent, [(CHANNEL, f"ala: {GOOD}")])
 
     def test_diminutive_of_nick_gets_an_answer(self):
         bot = create_bot(ScriptedBackend(GOOD))
@@ -284,21 +315,19 @@ MATCH = "Tauron Liga: Skra Bełchatów - Warta Zawiercie"
 
 class GenderMemoryTest(unittest.TestCase):
     def test_remembers_a_declared_gender(self):
-        genders = GenderBook()
-        bot = create_bot(ScriptedBackend(GOOD), genders=genders)
+        bot = create_bot(ScriptedBackend(GOOD))
 
         bot.on_message("PEPSISEXIBOMBA", CHANNEL, "ale ja nie jestem kobietą")
 
-        self.assertIs(genders.of("PEPSISEXIBOMBA"), Gender.MALE)
+        self.assertIs(bot.genders.of("PEPSISEXIBOMBA"), Gender.MALE)
 
     def test_gender_follows_a_nick_change(self):
-        genders = GenderBook()
-        bot = create_bot(ScriptedBackend(GOOD), genders=genders)
+        bot = create_bot(ScriptedBackend(GOOD))
         bot.on_message("ola", CHANNEL, "jestem dziewczyną")
 
         bot.on_nick("ola", "ola_nowa")
 
-        self.assertIs(genders.of("ola_nowa"), Gender.FEMALE)
+        self.assertIs(bot.genders.of("ola_nowa"), Gender.FEMALE)
 
 
 class MatchBuddyTest(unittest.TestCase):
@@ -430,6 +459,14 @@ class TranscriptTest(unittest.TestCase):
 
 
 class ConnectTest(unittest.TestCase):
+    def test_nickserv_password_comes_from_api_keys(self):
+        bot = create_bot(ScriptedBackend(GOOD), api_keys={"nickserv_password": "z-api-keys"})
+
+        self.assertEqual(bot.irc.nickserv_password, "z-api-keys")
+
+    def test_nickserv_password_left_in_bot_conf_still_works(self):
+        self.assertEqual(create_bot(ScriptedBackend(GOOD)).irc.nickserv_password, NICKSERV_PASSWORD)
+
     def test_sets_author_away_message_after_connecting(self):
         bot = create_bot(ScriptedBackend(GOOD))
 
@@ -443,6 +480,13 @@ class StayingInRoleTest(unittest.TestCase):
         bot = create_bot(ScriptedBackend("Jako model językowy nie mogę."))
 
         self.assertTrue(mention_and_wait(bot, "ala", "jesteś AI?"))
+
+        self.assertIn(bot.sent[0][1], IN_CHARACTER_FALLBACKS)
+
+    def test_empty_model_answer_is_replaced_by_in_character_line(self):
+        bot = create_bot(ScriptedBackend(""))
+
+        self.assertTrue(mention_and_wait(bot, "ala", "Sekretarka!!!!!"))
 
         self.assertIn(bot.sent[0][1], IN_CHARACTER_FALLBACKS)
 
@@ -478,7 +522,7 @@ class MinorProtectionTest(unittest.TestCase):
         bot.on_message("ola", CHANNEL, "mam 14 lat")
 
         bot.on_nick("ola", "ola_nowa")
-        bot.msg_buffer.clear()
+        bot.memory.forget(CHANNEL)
         self.assertTrue(mention_and_wait(bot, "ola_nowa", "hej"))
 
         self.assertEqual(backend.last_system_prompt, TONED_DOWN_SYSTEM_PROMPT)

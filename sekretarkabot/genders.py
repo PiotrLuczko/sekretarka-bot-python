@@ -6,15 +6,10 @@ after saying "nie jestem kobietą". Only what people say about themselves
 counts; past-tense endings ("załatwiłem") are not used, because "-łem" is just
 as often a noun ("kanałem", "stołem")."""
 import enum
-import json
-import logging
-import os
 import re
 import threading
 
 from .text import normalize_for_matching
-
-log = logging.getLogger("sekretarkabot.genders")
 
 
 class Gender(enum.Enum):
@@ -49,10 +44,11 @@ def declared_gender(text):
 
 
 class GenderBook:
-    """Declared genders by nick, kept in a JSON file (None = memory only)."""
+    """Declared genders by nick."""
 
-    def __init__(self, path=None):
-        self.path = path
+    def __init__(self, store=None):
+        """store: JsonFile keeping them (None = memory only)."""
+        self.store = store
         self.lock = threading.Lock()
         self.by_nick = self._load()
 
@@ -85,25 +81,12 @@ class GenderBook:
         return "; ".join(known)
 
     def _load(self):
-        if not self.path or not os.path.exists(self.path):
+        stored = self.store.load(empty={}) if self.store else {}
+        if not isinstance(stored, dict):
             return {}
-        try:
-            with open(self.path, encoding="utf-8") as f:
-                stored = json.load(f)
-            return {nick: Gender(value) for nick, value in stored.items()}
-        except (OSError, ValueError, AttributeError) as error:
-            log.warning("ignoring unreadable genders file %s: %s", self.path, error)
-            return {}
+        values = {gender.value: gender for gender in Gender}
+        return {nick: values[value] for nick, value in stored.items() if value in values}
 
     def _save(self):
-        if not self.path:
-            return
-        # written to a temporary file first, so a crash never leaves half a file
-        temporary = self.path + ".tmp"
-        try:
-            with open(temporary, "w", encoding="utf-8") as f:
-                json.dump({nick: gender.value for nick, gender in self.by_nick.items()},
-                          f, ensure_ascii=False, indent=1)
-            os.replace(temporary, self.path)
-        except OSError as error:
-            log.warning("could not save genders file %s: %s", self.path, error)
+        if self.store:
+            self.store.save({nick: gender.value for nick, gender in self.by_nick.items()})

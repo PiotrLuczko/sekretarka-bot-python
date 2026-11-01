@@ -3,14 +3,15 @@ import random
 import re
 import threading
 import time
-from collections import defaultdict, deque
 
 from .activity import ChannelActivity
 from .ai import ALL_PROMPTS, LlamaCppBackend, OpenRouterBackend
-from .config import (GENDERS_FILE, INVITED_CHANNELS_FILE, NEWS_CACHE_FILE, default_channel,
+from .config import (INVITED_CHANNELS_FILE, NEWS_CACHE_FILE, default_channel, default_stores,
                      load_ai_conf, load_api_keys, load_bot_conf, load_channel_config)
 from .fixtures import DEFAULT_SOURCES, Fixtures
 from .genders import Gender, GenderBook, declared_gender
+from .memory import ConversationMemory
+from .minors import KnownMinors
 from .follow_ups import FOLLOW_UP_WINDOW, OpenConversations, addressee_of
 from .hours import is_within
 from .invites import InvitedChannels
@@ -18,7 +19,7 @@ from .irc_client import (MAX_MESSAGE_BYTES, IRCClient, split_multiline,
                          strip_irc_codes)
 from .mentions import MentionDetector
 from .news import News, NewsCache
-from .responder import NO_TOPIC, ChannelTopic, ReplyChances, Responder
+from .responder import NO_TOPIC, ChannelTopic, ReplyChances, Responder, unanswered_lines
 from .reports import MisbehaviourReports, report_message
 from .safety import (SELFHARM_REPLY, ReplyGuard, SlidingWindowLimiter,
                      declares_minor_age, mentions_self_harm, offences_in,
@@ -58,7 +59,7 @@ CHANNEL_PREFIXES = ("#", "&")
 class Bot:
     def __init__(self, channels=None, ai_conf=None, api_keys=None,
                  bot_conf=None, backends=None, invited=None, news=None, fixtures=None,
-                 genders=None):
+                 stores=None):
         self.channels = channels if channels is not None else load_channel_config()
         self.ai_conf = ai_conf if ai_conf is not None else load_ai_conf()
         keys = api_keys if api_keys is not None else load_api_keys()
@@ -72,7 +73,9 @@ class Bot:
         self.news = news if news is not None else News(
             self.ai_conf["news_feeds"], self.ai_conf["news_chance"], NewsCache(NEWS_CACHE_FILE))
         self.fixtures = fixtures if fixtures is not None else Fixtures(DEFAULT_SOURCES)
-        self.genders = genders if genders is not None else GenderBook(GENDERS_FILE)
+        stores = stores if stores is not None else default_stores()
+        self.genders = GenderBook(stores.genders)
+        self.minors = KnownMinors(stores.minors)  # people who said they are under 18
         self.responder = Responder(
             ReplyGuard(protected_texts=ALL_PROMPTS, secrets=self._secrets(keys)),
             SlidingWindowLimiter(self.ai_conf["max_calls_per_minute"], MINUTE),
@@ -87,7 +90,7 @@ class Bot:
                                         self.bot_conf.get("nick_aliases", []))
 
         context_msgs = self.ai_conf.get("context_messages", DEFAULT_CONTEXT_MSGS)
-        self.msg_buffer = defaultdict(lambda: deque(maxlen=context_msgs))
+        self.memory = ConversationMemory(context_msgs, self.is_channel, stores.conversations)
         self.activity = ChannelActivity()
         self.conversations = OpenConversations()
         self.reply_bursts = SlidingWindowLimiter(REPLY_BURST_LIMIT, REPLY_BURST_WINDOW)
@@ -95,7 +98,7 @@ class Bot:
         self.last_chan_reply = {}           # chan -> ts
         self.last_engage = {}               # chan key -> ts
         self.pending = set()                # conv keys with an AI request in flight
-        self.minors = set()                 # lower-case nicks who said they are under 18
+        self.owed = {}                      # conv -> (target, cfg, nick) who wrote while it was
         self.lock = threading.RLock()
         for chan in self.invited.names():
             self._add_channel(chan)
@@ -108,7 +111,7 @@ class Bot:
             username=self.bot_conf["username"],
             use_ssl=self.bot_conf["ssl"],
             server_password=self.bot_conf.get("server_password", ""),
-            nickserv_password=self.bot_conf.get("nickserv_password", ""),
+            nickserv_password=self._nickserv_password(keys),
         )
         self.irc.on_message = self.on_message
         self.irc.on_ready = self.on_ready
@@ -120,6 +123,14 @@ class Bot:
         self.irc.on_invite = self.on_invite
         self.irc.on_kick = self.on_kick
         self.irc.on_join_failed = self.on_join_failed
+
+    def _nickserv_password(self, keys):
+        if keys.get("nickserv_password"):
+            return keys["nickserv_password"]
+        legacy = self.bot_conf.get("nickserv_password", "")
+        if legacy:
+            log.warning("nickserv_password belongs in api_keys.conf (gitignored), not in bot.conf")
+        return legacy
 
     def _secrets(self, keys):
         """Values that must never appear on IRC, even if the model saw them somewhere."""
@@ -168,13 +179,15 @@ class Bot:
             self.irc.privmsg(target, line)
 
     def buffer_message(self, conv, nick, text):
-        text = strip_irc_codes(text)[:MAX_BUFFERED_CHARS]
-        with self.lock:
-            self.msg_buffer[conv].append((nick, text))
+        self.memory.add(conv, nick, strip_irc_codes(text)[:MAX_BUFFERED_CHARS])
+
+    def buffer_reply(self, conv, text, history):
+        """The bot's reply to history (the lines it was written for)."""
+        answered = history[-1] if history else None
+        self.memory.add_reply(conv, self.irc.nick, strip_irc_codes(text)[:MAX_BUFFERED_CHARS], answered)
 
     def get_context(self, conv):
-        with self.lock:
-            return list(self.msg_buffer[conv])
+        return self.memory.history(conv)
 
     def is_own_nick(self, nick):
         return nick.lower() == self.irc.nick.lower()
@@ -299,10 +312,7 @@ class Bot:
         self.activity.renamed(old_nick, new_nick)
         self.conversations.renamed(old_nick, new_nick)
         self.genders.renamed(old_nick, new_nick)
-        with self.lock:
-            # the toned-down persona follows the person, not the nick
-            if old_nick.lower() in self.minors:
-                self.minors.add(new_nick.lower())
+        self.minors.renamed(old_nick, new_nick)
 
     def on_message(self, nick, target, text):
         if self.is_own_nick(nick) or self._is_ignored(nick):
@@ -322,8 +332,7 @@ class Bot:
         if not declares_minor_age(strip_irc_codes(text)):
             return
         log.info("%s said they are under 18; flirting disabled around them", nick)
-        with self.lock:
-            self.minors.add(nick.lower())
+        self.minors.add(nick)
 
     def _note_gender(self, nick, text):
         gender = declared_gender(strip_irc_codes(text))
@@ -334,8 +343,7 @@ class Bot:
 
     def is_toned_down(self, conv):
         """True when anyone in the current conversation window is a known minor."""
-        with self.lock:
-            return any(nick.lower() in self.minors for nick, _ in self.msg_buffer.get(conv, []))
+        return self.minors.includes_any(nick for nick, _ in self.memory.history(conv))
 
     def _dm_pseudo_cfg(self):
         # DMs always use the default backend and channel defaults otherwise;
@@ -445,7 +453,15 @@ class Bot:
             log.warning("model call budget exhausted, not answering on %s", conv)
             return
         backend = self._ready_backend(cfg, conv)
-        if not backend or not self._claim(conv):
+        if not backend:
+            return
+        if not self._claim(conv):
+            if addressed:
+                # answered once the reply being written is out, so a quick
+                # second line is not lost; a later one replaces it
+                log.info("%s wrote on %s while a reply was being written, answering next", addressed, conv)
+                with self.lock:
+                    self.owed[conv] = (target, cfg, addressed)
             return
         threading.Thread(
             target=self._run_ai_reply,
@@ -455,6 +471,17 @@ class Bot:
                                cfg["joke_chance"])),
             daemon=True,
         ).start()
+
+    def _addressed_line(self, conv, history, addressed, text):
+        """text, prefixed with "nick: " on a channel where someone else spoke
+        since the bot's last line: otherwise nobody can tell whom it answers.
+        Only what is sent gets the prefix, the conversation memory does not."""
+        if not addressed or not self.is_channel(conv) or text.lower().startswith(addressed.lower()):
+            return text
+        others = {nick.lower() for nick, _ in unanswered_lines(history, self.irc.nick)}
+        if others - {addressed.lower()}:
+            return f"{addressed}: {text}"
+        return text
 
     def _ready_backend(self, cfg, conv):
         backend = self.backend_for(cfg)
@@ -477,6 +504,10 @@ class Bot:
     def _release(self, conv):
         with self.lock:
             self.pending.discard(conv)
+            owed = self.owed.pop(conv, None)
+        if owed:
+            target, cfg, nick = owed
+            self._reply(conv, target, cfg, addressed=nick)
 
     @staticmethod
     def _topic_of(cfg):
@@ -499,15 +530,19 @@ class Bot:
                                          is_toned_down=self.is_toned_down(conv), topic=topic,
                                          match=match, chances=chances)
             text = draft.text
-            if draft.is_rejected:
+            if not text and addressed:
+                # someone is waiting for an answer: silence reads as being
+                # ignored (they kept calling "Sekretarka!!!!!" on 31.10)
+                log.warning("no usable %s reply for %s on %s, answering with a fallback line",
+                            backend.name, addressed, conv)
                 text = self.responder.fallback_line(history, self.irc.nick)
             if not text:
                 log.info("empty AI response from %s for %s", backend.name, conv)
                 return
             # own replies go into the conversation memory too, so the model
             # sees the whole exchange and can carry the thread on consistently
-            self.buffer_message(conv, self.irc.nick, text)
-            self.send_lines(target, text)
+            self.buffer_reply(conv, text, history)
+            self.send_lines(target, self._addressed_line(conv, history, addressed, text))
             self._mark_replied(conv, addressed)
             if addressed:
                 self._talked_with(conv, addressed)
@@ -551,9 +586,8 @@ class Bot:
         return True
 
     def _spoke_last(self, conv):
-        with self.lock:
-            buffered = self.msg_buffer.get(conv)
-            return bool(buffered) and self.is_own_nick(buffered[-1][0])
+        last = self.memory.last_speaker(conv)
+        return bool(last) and self.is_own_nick(last)
 
     def engage_tick(self):
         now = time.time()

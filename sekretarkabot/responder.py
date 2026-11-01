@@ -1,5 +1,6 @@
 """Generates the bot's lines with the model and keeps them in character."""
 import dataclasses
+import enum
 import logging
 import random
 import re
@@ -9,7 +10,8 @@ from .ai import (CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NO
                  QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER, STATEMENT_ENDING,
                  SCHEDULE_HINT, SCHEDULE_UNKNOWN, SYSTEM_PROMPT,
                  TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION,
-                 build_chat, tidy_reply, with_user_note)
+                 build_chat, first_sentences, tidy_reply, with_user_note,
+                 without_closing_question)
 from .fixtures import result_lines, schedule_lines, today_in_words
 from .intents import asks_about_result, asks_about_schedule, asks_for_joke
 from .safety import IN_CHARACTER_FALLBACKS, correction_for
@@ -20,11 +22,21 @@ log = logging.getLogger("sekretarkabot.responder")
 RECENT_OWN_REPLIES = 5  # how many of the bot's last lines a new one must not repeat
 EMPTY_RESPONSE_RETRIES = 1  # providers (OpenRouter especially) now and then answer with nothing
 QUESTION_CHANCE = 0.4       # share of replies asked to end with a question
+# The prompt asks for 1-2 sentences, but models write three or four (a median
+# of 227 characters on #religie), so longer replies are cut to this many.
+MAX_REPLY_SENTENCES = 2
 PROPS_WINDOW = 3            # the bot's last lines checked for its office props...
 PROPS_LIMIT = 2             # ...and how many of them may mention one before a rest
 # matched against normalize_for_matching text; "kawał" (a joke) is not coffee
 PROPS_RE = re.compile(r"\b(kaw(a|y|e|ie|ka|ke|ki|ce|usi\w*|ow\w*)|espresso|ekspres\w*"
                       r"|herbat\w*|kalendarz\w*|filizan\w*|dlugopis\w*)\b")
+
+
+class Ending(enum.Enum):
+    """How a reply was asked to end, so it can be held to it."""
+    QUESTION = "question"
+    STATEMENT = "statement"
+    FREE = "free"           # answers, reminders and topic questions decide for themselves
 
 
 @dataclasses.dataclass(frozen=True)
@@ -87,35 +99,48 @@ class Responder:
         """Answer the conversation; is_toned_down drops the flirty persona;
         match: today's match to ask the person about, if any."""
         prompt = TONED_DOWN_SYSTEM_PROMPT if is_toned_down else SYSTEM_PROMPT
-        instruction = (self._requested_instruction(_last_line_to_answer(history, bot_nick))
-                       or self._reply_instruction(topic, match,
-                                                  _drawn_extras(chances, is_toned_down)))
+        unanswered = unanswered_lines(history, bot_nick)
+        line = unanswered[-1][1] if unanswered else ""
+        instruction, ending = self._requested_instruction([text for _, text in unanswered]), Ending.FREE
+        if not instruction:
+            ending = self._ending_for(_own_lines(history, bot_nick))
+            instruction, ending = self._reply_instruction(
+                topic, match, _drawn_extras(chances, is_toned_down), line, ending)
         if _leans_on_props(_own_lines(history, bot_nick)):
             instruction = f"{instruction} {PROPS_REST_NOTE}"
         instruction += self._gender_note(_other_nicks(history, bot_nick))
         messages = build_chat(prompt, history, bot_nick, closing_instruction=instruction)
-        return self._generate_in_role(messages, backend, bot_nick, history)
+        return _held_to(self._generate_in_role(messages, backend, bot_nick, history), ending)
+
+    def _ending_for(self, own_lines):
+        # two questions in a row sound like an interrogation
+        if own_lines and own_lines[-1].rstrip().endswith("?"):
+            return Ending.STATEMENT
+        return Ending.QUESTION if self.should_ask_question() else Ending.STATEMENT
 
     def opener(self, backend, history, bot_nick, target, topic=NO_TOPIC, match=""):
         """A neutral line inviting target into the conversation."""
         instruction = self._opener_instruction(topic, match) + self._gender_note([target])
         messages = build_chat(ENGAGE_PROMPT.format(nick=target), history, bot_nick,
                               closing_instruction=instruction)
-        return self._generate_in_role(messages, backend, bot_nick, history)
+        return _held_to(self._generate_in_role(messages, backend, bot_nick, history), Ending.FREE)
 
     def _gender_note(self, nicks):
         """" (Płeć rozmówców...)" for the people with a known gender, else ""."""
         people = self.genders.describe(nicks)
         return f" {GENDER_NOTE.format(people=people)}" if people else ""
 
-    def _requested_instruction(self, line):
-        """For a line asking for a result, the schedule or a joke, or "" for any other."""
-        if asks_about_result(line):
-            return self._results_instruction(line)
-        if asks_about_schedule(line):
-            return self._schedule_instruction(line)
-        if asks_for_joke(line):
-            return f"{ROLE_REMINDER} {JOKE_REQUEST}"
+    def _requested_instruction(self, lines):
+        """For the latest of lines asking for a result, the schedule or a joke,
+        or "" when none does. All lines since the bot last spoke count: a
+        question followed by "(Sekretarka miażdży system)" is still waiting."""
+        for line in reversed(lines):
+            if asks_about_result(line):
+                return self._results_instruction(line)
+            if asks_about_schedule(line):
+                return self._schedule_instruction(line)
+            if asks_for_joke(line):
+                return f"{ROLE_REMINDER} {JOKE_REQUEST}"
         return ""
 
     def _results_instruction(self, question):
@@ -133,20 +158,23 @@ class Responder:
                                     matches="; ".join(matches))
         return f"{ROLE_REMINDER} {hint}"
 
-    def _reply_instruction(self, topic, match, extras):
+    def _reply_instruction(self, topic, match, extras, line, ending):
+        """The instruction and the ending it asks for."""
         # a match reminder or topic question is the whole point of such a
         # line, so nothing else is asked for next to it
         if match:
-            return f"{ROLE_REMINDER} {MATCH_REMINDER.format(match=match)}"
-        if topic.is_drawn():
-            return f"{ROLE_REMINDER} {TOPIC_QUESTION.format(topic=topic.text)}"
+            return f"{ROLE_REMINDER} {MATCH_REMINDER.format(match=match)}", Ending.FREE
+        # someone who asked the bot something wants an answer, not to be
+        # steered to the channel topic ("potrafisz dowcipkować?" got a question about faith)
+        if not _is_question(line) and topic.is_drawn():
+            return f"{ROLE_REMINDER} {TOPIC_QUESTION.format(topic=topic.text)}", Ending.FREE
         parts = [ROLE_REMINDER]
         headline = self.news.headline_to_mention()
         if headline:
             parts.append(NEWS_HINT.format(headline=headline))
         parts.extend(extras)
-        parts.append(QUESTION_ENDING if self.should_ask_question() else STATEMENT_ENDING)
-        return " ".join(parts)
+        parts.append(QUESTION_ENDING if ending is Ending.QUESTION else STATEMENT_ENDING)
+        return " ".join(parts), ending
 
     @staticmethod
     def _opener_instruction(topic, match):
@@ -198,6 +226,21 @@ class Responder:
         return tidy_reply(backend.generate(messages), bot_nick)
 
 
+def _held_to(draft, ending):
+    """The draft cut to MAX_REPLY_SENTENCES, without the question the model
+    added anyway when told to end without one."""
+    if not draft.text:
+        return draft
+    text = draft.text
+    if ending is Ending.STATEMENT:
+        text = without_closing_question(text)
+    return dataclasses.replace(draft, text=first_sentences(text, MAX_REPLY_SENTENCES))
+
+
+def _is_question(line):
+    return "?" in line
+
+
 def _draw_question():
     return random.random() < QUESTION_CHANCE
 
@@ -218,9 +261,14 @@ def _leans_on_props(own_lines):
     return mentions >= PROPS_LIMIT
 
 
-def _last_line_to_answer(history, bot_nick):
-    others = [text for nick, text in history if nick.lower() != bot_nick.lower()]
-    return others[-1] if others else ""
+def unanswered_lines(history, bot_nick):
+    """(nick, text) of everyone else since the bot last spoke, oldest first."""
+    lines = []
+    for nick, text in reversed(history):
+        if nick.lower() == bot_nick.lower():
+            break
+        lines.append((nick, text))
+    return lines[::-1]
 
 
 def _other_nicks(history, bot_nick):

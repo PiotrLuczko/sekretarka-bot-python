@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from sekretarkabot.config import load_ai_conf, load_bot_conf, load_channel_config
+from sekretarkabot.config import load_ai_conf, load_api_keys, load_bot_conf, load_channel_config
 
 
 def write_conf(content):
@@ -17,6 +17,11 @@ class ConfigTest(unittest.TestCase):
         path = write_conf(content)
         self.addCleanup(os.remove, path)
         return loader(path)
+
+    def test_secrets_are_read_from_api_keys(self):
+        keys = self.load(load_api_keys, 'openrouter_api_key = "sk-or-1"\nnickserv_password = "tajne"\n')
+
+        self.assertEqual(keys, {"openrouter_api_key": "sk-or-1", "nickserv_password": "tajne"})
 
     def test_ignore_list_is_parsed_lower_case(self):
         conf = self.load(load_bot_conf, "ignore = InnyBot, Drugi ,\n")

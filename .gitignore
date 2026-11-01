@@ -8,3 +8,7 @@ news_cache.json
 news_cache.json.tmp
 genders.json
 genders.json.tmp
+minors.json
+minors.json.tmp
+conversations.json
+conversations.json.tmp

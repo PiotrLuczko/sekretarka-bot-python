@@ -2,7 +2,8 @@ import datetime
 import json
 import unittest
 
-from sekretarkabot.fixtures import (LEAGUE_TIMEZONE, MAX_RESULT_AGE, REFRESH_INTERVAL, SCHEDULE_DAYS,
+from sekretarkabot.fixtures import (LEAGUE_TIMEZONE, MATCH_DURATION, MAX_RESULT_AGE, REFRESH_INTERVAL,
+                                    SCHEDULE_DAYS,
                                     Fixture, Fixtures, FixtureSource, Status, parse_ekstraklasa,
                                     parse_ninety_minutes, parse_pls_games, result_lines,
                                     schedule_lines)
@@ -166,6 +167,22 @@ class ScheduleTest(unittest.TestCase):
         fixtures.refresh()
 
         self.assertEqual(fixtures.schedule(), [live, sooner, later])
+
+    def test_started_match_without_a_score_is_being_played(self):
+        started = fixture(kickoff=NOW - datetime.timedelta(minutes=40))
+        fixtures = create_fixtures(FixedPage(""), [started], clock_at())
+
+        fixtures.refresh()
+
+        self.assertEqual([seen.status for seen in fixtures.schedule()], [Status.LIVE])
+
+    def test_live_match_from_a_stale_page_ends_after_its_duration(self):
+        stuck = fixture(kickoff=NOW - MATCH_DURATION - datetime.timedelta(minutes=1), status=Status.LIVE)
+        fixtures = create_fixtures(FixedPage(""), [stuck], clock_at())
+
+        fixtures.refresh()
+
+        self.assertEqual(fixtures.schedule(), [])
 
     def test_leaves_out_past_and_far_away_matches(self):
         past = fixture(kickoff=NOW - datetime.timedelta(hours=3))

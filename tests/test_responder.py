@@ -18,6 +18,8 @@ from tests.fakes import FixedFixtures, FixedNews, ScriptedBackend
 
 BOT = "Sekretarka"
 HISTORY = [("ala", "Sekretarka, jak tam?")]
+# a line that asks the bot nothing, which leaves room for a channel topic question
+REMARK = [("ala", "Sekretarka, wróciłam właśnie z rekolekcji")]
 GOOD = "Wszystko w kalendarzu, kochanie - a u Ciebie?"
 OUT_OF_ROLE = "Jako model językowy nie mam uczuć."
 
@@ -127,7 +129,7 @@ class CheekyTest(unittest.TestCase):
         self.assertNotIn(CHEEKY_HINT, reply_turn(is_toned_down=True, chances=ALWAYS_CHEEKY))
 
     def test_never_next_to_a_channel_topic_question(self):
-        self.assertNotIn(CHEEKY_HINT, reply_turn(chances=ALWAYS_CHEEKY, topic=ALWAYS_RELIGION))
+        self.assertNotIn(CHEEKY_HINT, reply_turn(REMARK, chances=ALWAYS_CHEEKY, topic=ALWAYS_RELIGION))
 
     def test_never_in_openers(self):
         backend = ScriptedBackend(GOOD)
@@ -151,6 +153,74 @@ class JokeTest(unittest.TestCase):
 
     def test_clean_jokes_stay_with_a_minor_in_the_conversation(self):
         self.assertIn(JOKE_HINT, reply_turn(is_toned_down=True, chances=ALWAYS_JOKING))
+
+
+class UnansweredLinesTest(unittest.TestCase):
+    def test_question_followed_by_a_remark_still_gets_its_answer(self):
+        history = [("PEPSISEXIBOMBA", "A jakie są mecze?"),
+                   ("PEPSISEXIBOMBA", "(Sekretarka miażdży system - jest lepsza niż rid)")]
+
+        self.assertIn(SCHEDULE_UNKNOWN, reply_turn(history))
+
+    def test_question_the_bot_already_answered_is_not_answered_again(self):
+        history = [("ala", "A jakie są mecze?"), (BOT, "Nie wiem, kochanie."), ("ala", "szkoda")]
+
+        self.assertNotIn(SCHEDULE_UNKNOWN, reply_turn(history))
+
+
+class ReplyLengthTest(unittest.TestCase):
+    def reply_text(self, answer, asks_question=False, history=HISTORY):
+        backend = ScriptedBackend(answer)
+        return create_responder(asks_question=asks_question).reply(
+            backend, history, BOT, is_toned_down=False).text
+
+    def test_long_reply_is_cut_to_two_sentences(self):
+        answer = "Pierwsze zdanie. Drugie zdanie! Trzecie zdanie. Czwarte?"
+
+        self.assertEqual(self.reply_text(answer, asks_question=True), "Pierwsze zdanie. Drugie zdanie!")
+
+    def test_question_added_against_the_instruction_is_dropped(self):
+        answer = "Pralka to Pralka, kochanie. A Ty komu kibicujesz?"
+
+        self.assertEqual(self.reply_text(answer), "Pralka to Pralka, kochanie.")
+
+    def test_a_reply_that_is_only_a_question_stays(self):
+        self.assertEqual(self.reply_text("A Ty komu kibicujesz?"), "A Ty komu kibicujesz?")
+
+    def test_asked_for_question_is_kept(self):
+        answer = "Pralka to Pralka, kochanie. A Ty komu kibicujesz?"
+
+        self.assertEqual(self.reply_text(answer, asks_question=True), answer)
+
+    def test_no_question_twice_in_a_row(self):
+        history = [(BOT, "A Ty komu kibicujesz?"), ("ala", "Wiśle")]
+        backend = ScriptedBackend(GOOD)
+        create_responder(asks_question=True).reply(backend, history, BOT, is_toned_down=False)
+
+        self.assertTrue(backend.last_user_turn.endswith(STATEMENT_ENDING))
+
+    def test_ellipsis_and_quoted_question_do_not_end_a_sentence(self):
+        answer = ('Nie taka zła, jak ją malują... choć czeka na odpowiedź. '
+                  'Poprawiam notatkę: "przystojniak?" - pod znakiem zapytania.')
+
+        self.assertEqual(self.reply_text(answer, asks_question=True), answer)
+
+    def test_emoji_stays_with_its_sentence(self):
+        answer = "Zawsze jest pora na kawę. 😊 Ale dziś herbata! A u Ciebie?"
+
+        self.assertEqual(self.reply_text(answer, asks_question=True), "Zawsze jest pora na kawę. 😊 Ale dziś herbata!")
+
+    def test_opener_is_cut_to_two_sentences_too(self):
+        backend = ScriptedBackend("Cześć! Widzę, że coś świętujecie. Co takiego?")
+
+        draft = create_responder().opener(backend, HISTORY, BOT, target="thj")
+
+        self.assertEqual(draft.text, "Cześć! Widzę, że coś świętujecie.")
+
+    def test_dates_and_scores_are_not_sentence_ends(self):
+        answer = "W poniedziałek 2.11 o 18:00 gra Zagłębie, a Lech wygrał 3:1. Kibicujesz?"
+
+        self.assertEqual(self.reply_text(answer, asks_question=True), answer)
 
 
 class OfficePropsTest(unittest.TestCase):
@@ -264,15 +334,20 @@ class TopicTest(unittest.TestCase):
     def test_drawn_topic_asks_a_question_about_it(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False, topic=ALWAYS_RELIGION)
+        create_responder().reply(backend, REMARK, BOT, is_toned_down=False, topic=ALWAYS_RELIGION)
 
         self.assertTrue(backend.last_user_turn.endswith(
             TOPIC_QUESTION.format(topic="religia i wiara")))
 
+    def test_a_question_to_the_bot_is_answered_not_steered_to_the_topic(self):
+        turn = reply_turn([("smaleck_beta", "Sekretarka, potrafisz dowcipkować?")], topic=ALWAYS_RELIGION)
+
+        self.assertNotIn(TOPIC_QUESTION.format(topic="religia i wiara"), turn)
+
     def test_topic_question_comes_without_a_headline(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder(headline=HEADLINE).reply(backend, HISTORY, BOT, is_toned_down=False,
+        create_responder(headline=HEADLINE).reply(backend, REMARK, BOT, is_toned_down=False,
                                                   topic=ALWAYS_RELIGION)
 
         self.assertNotIn(HEADLINE, backend.last_user_turn)

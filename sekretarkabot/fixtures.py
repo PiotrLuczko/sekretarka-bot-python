@@ -23,6 +23,9 @@ log = logging.getLogger("sekretarkabot.fixtures")
 REFRESH_INTERVAL = 3600             # seconds; scores of a finished match show up within an hour
 FETCH_TIMEOUT = 15                  # seconds
 SCHEDULE_DAYS = 7                   # "kiedy gra Legia?" looks a week ahead
+# A match is taken as being played for this long after kick-off: a football
+# match with half-time takes about 2 h, five sets of volleyball up to 2.5 h.
+MATCH_DURATION = datetime.timedelta(hours=2, minutes=30)
 MAX_RESULT_AGE = 3 * 24 * 3600      # seconds; "what was the score" means a recent match
 MAX_SCHEDULE_LINES = 12             # short enough for a prompt
 MAX_RESULT_LINES = 8
@@ -91,12 +94,13 @@ class Fixtures:
                 self._refresh_source(source)
 
     def schedule(self):
-        """Matches from now on to SCHEDULE_DAYS ahead, live ones first, then by kick-off."""
+        """Matches being played and those to come within SCHEDULE_DAYS, live ones
+        first, then by kick-off."""
         now = self.now()
         until = now + datetime.timedelta(days=SCHEDULE_DAYS)
-        upcoming = [fixture for fixture in self._all()
-                    if fixture.status is Status.LIVE
-                    or (fixture.status is Status.PLANNED and now <= fixture.kickoff <= until)]
+        upcoming = [seen for seen in (_as_seen_at(fixture, now) for fixture in self._all())
+                    if seen.status is Status.LIVE
+                    or (seen.status is Status.PLANNED and seen.kickoff <= until)]
         upcoming.sort(key=lambda fixture: (fixture.status is not Status.LIVE, fixture.kickoff))
         return upcoming
 
@@ -129,6 +133,17 @@ class Fixtures:
         with self.lock:
             self.by_source[source.url] = (self.clock(), tuple(fixtures))
         log.info("fixtures %s refreshed: %d matches", source.url, len(fixtures))
+
+
+def _as_seen_at(fixture, now):
+    """The fixture as it most likely stands now. A page can lag behind: 90minut.pl
+    shows a match being played like one not started, and a page that stopped
+    answering keeps a match "live" for good. Within MATCH_DURATION of kick-off
+    an unfinished match is being played; after it, it is over (FINISHED, no score)."""
+    if fixture.status is Status.FINISHED or fixture.kickoff > now:
+        return fixture
+    status = Status.LIVE if now - fixture.kickoff <= MATCH_DURATION else Status.FINISHED
+    return dataclasses.replace(fixture, status=status)
 
 
 def schedule_lines(fixtures, announced_matches, question=""):

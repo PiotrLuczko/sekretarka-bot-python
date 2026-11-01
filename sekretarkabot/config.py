@@ -3,6 +3,7 @@ import os
 import re
 
 from .ai.openrouter import REASONING_OFF, REASONING_ON
+from .storage import JsonFile, Stores
 from .hours import parse_hours
 
 log = logging.getLogger("sekretarkabot.config")
@@ -14,6 +15,8 @@ AI_CONF = os.path.join(ROOT, "ai.conf")
 API_KEYS_CONF = os.path.join(ROOT, "api_keys.conf")
 INVITED_CHANNELS_FILE = os.path.join(ROOT, "invited_channels.txt")
 GENDERS_FILE = os.path.join(ROOT, "genders.json")
+MINORS_FILE = os.path.join(ROOT, "minors.json")
+CONVERSATIONS_FILE = os.path.join(ROOT, "conversations.json")
 NEWS_CACHE_FILE = os.path.join(ROOT, "news_cache.json")
 
 VALID_BACKENDS = {"openrouter", "llamacpp"}
@@ -23,7 +26,7 @@ DEFAULT_ENGAGE_ACTIVE = (8, 23)
 DEFAULT_REPLY_CHANCE = 8        # percent
 DEFAULT_ENGAGE_RECENT = 60      # minutes since the target last spoke on the channel
 DEFAULT_ENGAGE_MAX_IDLE = 15    # minutes of WHOIS idle time above which nobody is at the keyboard
-DEFAULT_TOPIC_CHANCE = 30       # percent of lines asking about the channel topic
+DEFAULT_TOPIC_CHANCE = 10       # percent of lines asking about the channel topic
 DEFAULT_MATCH_BUDDY_CHANCE = 30 # percent of lines to the match buddy reminding of today's match
 DEFAULT_CHEEKY_CHANCE = 20      # percent of replies allowed a bolder, naughtier remark
 DEFAULT_CHEEKY_NIGHT_HOURS = (21, 6)
@@ -274,12 +277,18 @@ def default_ai_conf():
     }
 
 
+def default_stores():
+    return Stores(genders=JsonFile(GENDERS_FILE), minors=JsonFile(MINORS_FILE),
+                  conversations=JsonFile(CONVERSATIONS_FILE))
+
+
 def load_api_keys(path=API_KEYS_CONF):
     keys = {"openrouter_api_key": ""}
     if not os.path.exists(path):
         log.warning("No api_keys.conf at %s", path)
         return keys
-    pat = re.compile(r'^\s*(\w+_api_key)\s*=\s*"([^"]*)"\s*$')
+    # every secret lives here, gitignored, rather than in bot.conf next to the settings
+    pat = re.compile(r'^\s*(\w+_api_key|nickserv_password)\s*=\s*"([^"]*)"\s*$')
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()

@@ -12,6 +12,12 @@ _WRAPPING_QUOTES = "\"„”“'«»"
 # a sentence ends with . ! ? or … (maybe several, maybe closed by a quote or
 # bracket) followed by a space or the end of the text
 _SENTENCE_END_RE = re.compile(r"[.!?…]+[\"”»)]*(?=\s|$)")
+# Where one sentence of a full reply ends and the next begins: what follows is
+# not lower case or a dash ("malują... choć", "\"przystojniak?\" - pod" go on),
+# and emoji right after the end ("kawę. ☕ Poza tym") stay with that sentence.
+_SENTENCE_BOUNDARY_RE = re.compile(
+    r"[.!?…]+[\"”»)]*(?:\s+[^\w\s\"„«(\-–—,;:]+)*"
+    r"(?=\s+(?![a-ząćęłńóśźż\-–—,;:])\S|\s*$)")
 
 
 def build_chat(system_prompt, history, bot_nick, closing_instruction=""):
@@ -57,6 +63,21 @@ def drop_unfinished_sentence(text):
     ("" when there is none), so IRC never sees half a sentence."""
     ends = list(_SENTENCE_END_RE.finditer(text))
     return text[:ends[-1].end()].rstrip() if ends else ""
+
+
+def first_sentences(text, count):
+    """At most count sentences of text; text without a sentence end counts as one."""
+    ends = list(_SENTENCE_BOUNDARY_RE.finditer(text))
+    return text[:ends[count - 1].end()].rstrip() if len(ends) > count else text
+
+
+def without_closing_question(text):
+    """text without its last sentence when that one is a question and something
+    comes before it; otherwise text as it is."""
+    ends = list(_SENTENCE_BOUNDARY_RE.finditer(text.rstrip()))
+    if len(ends) < 2 or "?" not in ends[-1].group():
+        return text
+    return text[:ends[-2].end()].rstrip()
 
 
 def strip_speaker_prefix(text, bot_nick):

@@ -3,12 +3,13 @@ import tempfile
 import unittest
 
 from sekretarkabot.genders import Gender, GenderBook, declared_gender
+from sekretarkabot.storage import JsonFile
 
 
-def temporary_path(test):
+def temporary_store(test):
     directory = tempfile.TemporaryDirectory()
     test.addCleanup(directory.cleanup)
-    return os.path.join(directory.name, "genders.json")
+    return JsonFile(os.path.join(directory.name, "genders.json"))
 
 
 class DeclaredGenderTest(unittest.TestCase):
@@ -57,17 +58,17 @@ class GenderBookTest(unittest.TestCase):
                          "PEPSISEXIBOMBA - mężczyzna; Pola - kobieta")
 
     def test_restart_remembers_from_the_file(self):
-        path = temporary_path(self)
-        GenderBook(path).remember("PEPSISEXIBOMBA", Gender.MALE)
+        store = temporary_store(self)
+        GenderBook(store).remember("PEPSISEXIBOMBA", Gender.MALE)
 
-        self.assertIs(GenderBook(path).of("PEPSISEXIBOMBA"), Gender.MALE)
+        self.assertIs(GenderBook(store).of("PEPSISEXIBOMBA"), Gender.MALE)
 
     def test_unreadable_file_is_ignored(self):
-        path = temporary_path(self)
-        with open(path, "w", encoding="utf-8") as f:
+        store = temporary_store(self)
+        with open(store.path, "w", encoding="utf-8") as f:
             f.write("{nie json")
 
-        self.assertIs(GenderBook(path).of("ola"), Gender.UNKNOWN)
+        self.assertIs(GenderBook(store).of("ola"), Gender.UNKNOWN)
 
 
 if __name__ == "__main__":

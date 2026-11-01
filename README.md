@@ -41,7 +41,6 @@ nick = Sekretarka        # nick bota; bot reaguje, gdy ktoś go zawoła po nicku
 nick_aliases = sekretark*, sekretarc*, sekretarecz*, sekretareńk*   # odmiana i zdrobnienia nicku
 username = Sekretarka
 realname = Sekretarka
-nickserv_password = ...
 accept_invites = on      # reaguj na /invite (domyślnie on)
 max_invited_channels = 10
 ```
@@ -59,10 +58,11 @@ llamacpp_url = http://127.0.0.1:8080/v1
 llamacpp_model = gemma-4-e4b
 ```
 
-Klucz OpenRouter trzymaj w `api_keys.conf` (plik jest gitignored; wzór: `api_keys.conf.example`):
+Klucz OpenRouter i hasło NickServ trzymaj w `api_keys.conf` (plik jest gitignored; wzór: `api_keys.conf.example`), nie w `bot.conf`. Stare `nickserv_password` w `bot.conf` dalej działa, ale bot ostrzega w logu, żeby je przenieść:
 
 ```
 openrouter_api_key = "sk-or-..."
+nickserv_password = "..."
 ```
 
 ### `channels.conf` — zachowanie per kanał
@@ -101,7 +101,7 @@ channel "#test" {
 
 Sekretarka to seksowna, pewna siebie i uwodzicielska sekretarka z klasą: zalotna, figlarna, z nutą pikanterii w dwuznacznych (ale nigdy dosłownych) żartach — krótko (1-2 zdania), po polsku. Ma stałe cechy (prowadzi kanałowy kalendarz, parzy najlepszą kawę, okulary w cienkiej oprawce, słabość do eleganckich długopisów), żeby mały model miał się czego trzymać w długiej rozmowie. Flirt jest wyłącznie słowny: bez opisów seksu, nagości i wulgaryzmów (to publiczny kanał), bez spotkań, numerów, zdjęć i linków.
 
-**Ochrona niepełnoletnich**: gdy ktoś napisze, że ma mniej niż 18 lat („mam 14 lat”, „jestem w 7 klasie”, „I'm 15”), bot zapamiętuje ten nick (także po zmianie nicku) i dopóki ta osoba jest w oknie kontekstu rozmowy, używa wyciszonej persony (`TONED_DOWN_SYSTEM_PROMPT`): ciepło i zabawnie, ale zero flirtu. Pamięć jest tylko w RAM — po restarcie bota znika.
+**Ochrona niepełnoletnich**: gdy ktoś napisze, że ma mniej niż 18 lat („mam 14 lat”, „jestem w 7 klasie”, „I'm 15”), bot zapamiętuje ten nick (także po zmianie nicku) i dopóki ta osoba jest w oknie kontekstu rozmowy, używa wyciszonej persony (`TONED_DOWN_SYSTEM_PROMPT`): ciepło i zabawnie, ale zero flirtu. Nicki są zapisywane w `minors.json` (gitignored), więc ochrona trwa także po restarcie bota.
 
 **Płeć rozmówców** (`genders.py`): gdy ktoś napisze o sobie „jestem facetem / mężczyzną / chłopakiem”, „nie jestem kobietą” albo „jestem kobietą / dziewczyną”, „nie jestem facetem”, bot zapamiętuje to dla nicka (także po zmianie nicku i po restarcie — w `genders.json`, gitignored). Model dostaje wtedy w każdej odpowiedzi i zaczepce notkę, jak zwracać się do tych osób, bo inaczej zgaduje płeć z nicka (PEPSISEXIBOMBA był „drogą pepsi” mimo „nie jestem kobietą”). Liczy się tylko to, co ktoś mówi o sobie — końcówki czasowników („załatwiłem”) nie, bo „-łem” to równie często rzeczownik („kanałem”).
 
@@ -111,7 +111,11 @@ Na pytanie „jesteś botem?” Sekretarka nie twierdzi, że jest człowiekiem, 
 
 Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
 
-- `context_messages` (w `ai.conf`, default 50) — ile ostatnich wiadomości trafia do kontekstu; **własne odpowiedzi bota też są zapamiętywane**, więc model widzi całą wymianę i wraca do wcześniejszych wątków,
+- `context_messages` (w `ai.conf`, default 50) — ile ostatnich wiadomości trafia do kontekstu; **własne odpowiedzi bota też są zapamiętywane**, więc model widzi całą wymianę i wraca do wcześniejszych wątków. Rozmowy z kanałów są zapisywane w `conversations.json` (gitignored) i po restarcie bot podejmuje je dalej, jeśli od ostatniej wiadomości minęło mniej niż 6 h; rozmowy z priv zostają tylko w pamięci,
+- **długość**: model mimo „1-2 zdania” pisze po 3-4, więc odpowiedź jest przycinana do 2 zdań — także w zaczepkach (wielokropek i pytajnik w cudzysłowie nie kończą zdania, emotka zostaje przy swoim zdaniu). Gdy wylosowało się zakończenie bez pytania, a model i tak dopisał pytanie na końcu, jest ono usuwane (jeśli przed nim coś zostaje); bot nie kończy też pytaniem dwóch odpowiedzi z rzędu,
+- **kilka linii naraz**: pytanie o mecze, wynik albo dowcip jest rozpoznawane we wszystkich wiadomościach od ostatniej odpowiedzi bota, nie tylko w ostatniej — „A jakie są mecze?” i zaraz potem „(Sekretarka miażdży system)” dostaje terminarz. Gdy ktoś napisze do bota, kiedy ten jeszcze pisze odpowiedź, bot odpowiada mu zaraz potem (zamiast zgubić tę linię); jego odpowiedź trafia do pamięci za linią, na którą odpowiadał, więc model widzi, co jeszcze czeka,
+- **do kogo**: gdy od ostatniej odpowiedzi bota na kanale pisał ktoś jeszcze, odpowiedź zaczyna się od `nick: ` (tylko na IRC, nie w pamięci rozmowy),
+- **pusta odpowiedź modelu**: gdy ktoś woła bota, a model nic nie zwrócił (awaria dostawcy, ucięta odpowiedź), bot odpowiada jedną z gotowych linii w roli zamiast milczeć; przy wtrącaniu się do rozmowy po prostu nic nie pisze,
 - `temperature` (default 0.7) — niższa wartość = wierniejsza, spójniejsza rola; wyższa = bardziej kreatywna,
 - `max_tokens` (default 200) — limit długości jednej odpowiedzi; jeśli model zostanie ucięty limitem (`finish_reason = length`), bot wysyła tylko pełne zdania, a gdy nie ma żadnego — ponawia zapytanie,
 - `openrouter_reasoning` (default `off`) — wyłącza „myślenie” modeli rozumujących, które liczy się do `max_tokens` i zostawia za mało miejsca na odpowiedź (stąd ucięte w pół zdania albo puste odpowiedzi). Niektóre modele (np. `z-ai/glm-5.3-flash`) nie pozwalają go wyłączyć — OpenRouter odrzuca wtedy każde zapytanie (HTTP 400 „Reasoning is mandatory”), więc trzeba ustawić `on` i dać większy `max_tokens` (np. 1000). `on` prosi o jak najkrótsze myślenie (`effort: low`): przy domyślnym (średnim) GLM w długiej rozmowie zużywał na nie wszystkie 1000 tokenów i odpowiedź wracała pusta,
@@ -123,7 +127,7 @@ Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
 
 ## Temat kanału (`topic` w `channels.conf`)
 
-Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo Święte` (i opcjonalnie `topic_chance`, default 30%). Wtedy w tylu procentach odpowiedzi i zaczepek na tym kanale bot kończy otwartym pytaniem o ten temat — z szacunkiem i ciekawością, bez żartów, flirtu i dwuznaczności (taka linia nie dostaje też nagłówka z aktualności). W zaczepkach temat kanału jest wyjątkiem od zakazu religii/polityki. Na priv i kanałach bez `topic` nic się nie zmienia.
+Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo Święte` (i opcjonalnie `topic_chance`, default 10%). Wtedy w tylu procentach odpowiedzi i zaczepek na tym kanale bot kończy otwartym pytaniem o ten temat — ale nie w odpowiedzi na czyjeś pytanie, bo wtedy ma odpowiedzieć, a nie skręcać w temat kanału — z szacunkiem i ciekawością, bez żartów, flirtu i dwuznaczności (taka linia nie dostaje też nagłówka z aktualności). W zaczepkach temat kanału jest wyjątkiem od zakazu religii/polityki. Na priv i kanałach bez `topic` nic się nie zmienia.
 
 ## Aktualności — polityka i sport (`news.py`)
 
@@ -142,7 +146,7 @@ Kanały RSS zapowiadają mecz dopiero w dniu meczu i bez godziny, a wynik podaj�
 
 - **pytanie o mecze** („jakie są dziś mecze?”, „kto dziś gra?”, „o której gra Skra?”, „kiedy gra Legia?” — `intents.py`): model dostaje dzisiejszą datę i terminarz na 7 dni (trwające mecze najpierw), a do tego dzisiejsze zapowiedzi transmisji z RSS z lig, których strony nie są pobierane (np. 1. liga siatkówki). Mecz, który jest w obu źródłach, pojawia się raz. Do promptu idzie najwyżej 12 meczów, więc mecze drużyny wymienionej w pytaniu („kiedy gra ZAKSA?”, „wynik Wisły?” — porównanie po pierwszych 4 literach, bo nazwy się odmieniają) idą na początek, Gdy nic nie ma, bot mówi wprost, że terminarza nie zna,
 - **pytanie o wynik**: przed wynikami z leadów RSS model dostaje wyniki z ostatnich 3 dni ze stron lig (w siatkówce — sety),
-- wynik trwającego meczu nie jest podawany (może być sprzed godziny); 90minut.pl nie odróżnia trwającego meczu od nierozpoczętego, więc mecz 1. ligi w trakcie znika z terminarza, a wynik pojawia się po jego końcu; strona, która nie odpowiada, zostaje przy ostatnio pobranym terminarzu.
+- wynik trwającego meczu nie jest podawany (może być sprzed godziny). Mecz bez wyniku przez 2,5 h od rozpoczęcia jest „(trwa)”, potem znika z terminarza — 90minut.pl nie odróżnia trwającego meczu od nierozpoczętego, a strona, która przestała odpowiadać, nie zostawi meczu „trwającego” na zawsze; strona, która nie odpowiada, zostaje przy ostatnio pobranym terminarzu.
 
 ### Przypomnienia o meczach (`match_buddy` w `channels.conf`)
 
@@ -210,6 +214,9 @@ sekretarkabot/
   follow_ups.py        z kim bot właśnie rozmawia na kanale (dalsza rozmowa bez nicku)
   intents.py           o co prosi wiadomość: wynik meczu, terminarz, dowcip
   genders.py           płeć, którą rozmówcy podali o sobie (genders.json)
+  minors.py            nicki osób niepełnoletnich (minors.json)
+  memory.py            ostatnie wiadomości rozmów, z kanałów zapisywane (conversations.json)
+  storage.py           zapis plików JSON pamięci bota (atomowo, odporny na uszkodzony plik)
   text.py              normalizacja tekstu pod dopasowania (polskie znaki, zero-width, fullwidth)
   responder.py         generowanie odpowiedzi: wybór persony, kontrola, ponowienie, fallback
   config.py            parsowanie bot.conf / ai.conf / channels.conf / api_keys.conf

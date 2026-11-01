@@ -1,5 +1,6 @@
 """Test doubles shared by the test modules."""
 import datetime
+import threading
 
 from sekretarkabot.ai import AIBackend
 from sekretarkabot.fixtures import LEAGUE_TIMEZONE
@@ -32,6 +33,23 @@ class ScriptedBackend(AIBackend):
     @property
     def last_user_turn(self):
         return self.requests[-1][-1]["content"]
+
+
+class GatedBackend(ScriptedBackend):
+    """A ScriptedBackend whose first answer waits until the test opens the gate,
+    so a test can act while a reply is being written."""
+
+    def __init__(self, *answers, timeout=5):
+        super().__init__(*answers)
+        self.writing = threading.Event()
+        self.gate = threading.Event()
+        self.timeout = timeout
+
+    def generate(self, messages):
+        if not self.writing.is_set():
+            self.writing.set()
+            self.gate.wait(self.timeout)
+        return super().generate(messages)
 
 
 class FakeClock:
