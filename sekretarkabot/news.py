@@ -95,10 +95,17 @@ class News:
         """A random current headline for this reply, or "" (most of the time).
 
         The feed is drawn first, so a busy politics feed does not crowd out sport."""
-        fresh = self._fresh_items()
-        if not fresh or random.randint(0, 99) >= self.mention_chance:
+        current = [items for items in map(self._current, self._fresh_items()) if items]
+        if not current or random.randint(0, 99) >= self.mention_chance:
             return ""
-        return random.choice(random.choice(fresh)).title
+        return random.choice(random.choice(current)).title
+
+    def _current(self, items):
+        # a feed lists days-old items too: yesterday's "siatkarska sobota" is
+        # not news on Sunday; an item without a date is taken at its word
+        now = self.clock()
+        return [item for item in items
+                if not item.published or now - item.published.timestamp() < MAX_HEADLINE_AGE]
 
     def todays_match(self):
         """A random match announced for today, e.g. "Tauron Liga: Skra - Warta", or ""."""

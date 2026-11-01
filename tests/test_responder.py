@@ -1,15 +1,20 @@
 import unittest
 
 from sekretarkabot.ai import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
+                              GENDER_NOTE, PROPS_REST_NOTE,
                               QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
-                              TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
+                              SCHEDULE_HINT, SCHEDULE_UNKNOWN,
                               STATEMENT_ENDING,
                               SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT,
                               TOPIC_QUESTION)
+import datetime
+
+from sekretarkabot.fixtures import LEAGUE_TIMEZONE, Fixture, Status
+from sekretarkabot.genders import Gender, GenderBook
 from sekretarkabot.responder import ChannelTopic, ReplyChances, Responder
 from sekretarkabot.safety import (IN_CHARACTER_FALLBACKS, ReplyGuard,
                                   SlidingWindowLimiter)
-from tests.fakes import FixedNews, ScriptedBackend
+from tests.fakes import FixedFixtures, FixedNews, ScriptedBackend
 
 BOT = "Sekretarka"
 HISTORY = [("ala", "Sekretarka, jak tam?")]
@@ -20,10 +25,13 @@ OUT_OF_ROLE = "Jako model językowy nie mam uczuć."
 HEADLINE = "Polscy siatkarze na podium. W ostatnim meczu wygrali z Ukrainą"
 
 
-def create_responder(call_limit=100, asks_question=False, headline="", results=(), matches=()):
+def create_responder(call_limit=100, asks_question=False, headline="", results=(), matches=(),
+                     fixtures=None, genders=None):
     return Responder(ReplyGuard(protected_texts=ALL_PROMPTS),
                      SlidingWindowLimiter(call_limit, 60),
                      FixedNews(headline, matches=matches, results=results),
+                     fixtures or FixedFixtures(),
+                     genders or GenderBook(),
                      should_ask_question=lambda: asks_question)
 
 
@@ -99,10 +107,11 @@ ALWAYS_CHEEKY = ReplyChances(cheeky=100)
 ALWAYS_JOKING = ReplyChances(joke=100)
 
 
-def reply_turn(history=HISTORY, is_toned_down=False, results=(), matches=(), **options):
+def reply_turn(history=HISTORY, is_toned_down=False, results=(), matches=(), fixtures=None,
+               **options):
     """The closing user turn the model gets for a reply."""
     backend = ScriptedBackend(GOOD)
-    create_responder(results=results, matches=matches).reply(backend, history, BOT, is_toned_down=is_toned_down,
+    create_responder(results=results, matches=matches, fixtures=fixtures).reply(backend, history, BOT, is_toned_down=is_toned_down,
                                             **options)
     return backend.last_user_turn
 
@@ -144,6 +153,25 @@ class JokeTest(unittest.TestCase):
         self.assertIn(JOKE_HINT, reply_turn(is_toned_down=True, chances=ALWAYS_JOKING))
 
 
+class OfficePropsTest(unittest.TestCase):
+    COFFEE = "U mnie przy ekspresie zawsze jest pora na kawę, kochanie."
+    OTHER = "Pralka to Pralka, a Wisła to Wisła - wierność godna medalu."
+
+    def turn_after(self, *own_lines):
+        history = [(BOT, line) for line in own_lines] + HISTORY
+        return reply_turn(history)
+
+    def test_props_get_a_rest_after_coming_up_again_and_again(self):
+        self.assertIn(PROPS_REST_NOTE, self.turn_after(self.COFFEE, self.OTHER, self.COFFEE))
+
+    def test_props_mentioned_now_and_then_are_fine(self):
+        self.assertNotIn(PROPS_REST_NOTE, self.turn_after(self.COFFEE, self.OTHER, self.OTHER))
+
+    def test_a_joke_is_not_coffee(self):
+        joke = "Mam dla Ciebie kawał, kochanie."
+        self.assertNotIn(PROPS_REST_NOTE, self.turn_after(joke, joke, joke))
+
+
 class MatchResultTest(unittest.TestCase):
     QUESTION = [("ala", "Sekretarka, jaki był wynik meczu Skry?")]
     RESULTS = ["Jurajscy Rycerze rozbili rywali: Skra przegrała z Wartą 0:3.",
@@ -154,6 +182,15 @@ class MatchResultTest(unittest.TestCase):
 
         self.assertIn(RESULTS_HINT.format(results="; ".join(self.RESULTS)), turn)
 
+    def test_league_results_come_before_news_leads(self):
+        played = fixture("Lech Poznań", "Wisła Kraków", day=1, status=Status.FINISHED, score="3:1")
+
+        turn = reply_turn(self.QUESTION, results=self.RESULTS,
+                          fixtures=FixedFixtures(results=[played]))
+
+        results = "; ".join([played.describe_result(), *self.RESULTS])
+        self.assertIn(RESULTS_HINT.format(results=results), turn)
+
     def test_without_results_the_model_is_told_it_knows_none(self):
         self.assertIn(RESULTS_UNKNOWN, reply_turn(self.QUESTION))
 
@@ -161,21 +198,39 @@ class MatchResultTest(unittest.TestCase):
         self.assertNotIn("wynik", reply_turn(results=self.RESULTS))
 
 
-class TodaysMatchesTest(unittest.TestCase):
+def fixture(home, away, day, hour=18, status=Status.PLANNED, score=""):
+    kickoff = datetime.datetime(2026, 11, day, hour, 0, tzinfo=LEAGUE_TIMEZONE)
+    return Fixture("Ekstraklasa", home, away, kickoff, status, score)
+
+
+class ScheduleTest(unittest.TestCase):
     QUESTION = [("ala", "Sekretarka, a jakie są dziś mecze?")]
-    MATCHES = ["Tauron Liga: Skra Bełchatów - Warta Zawiercie",
-               "PlusLiga: Asseco Resovia - Jastrzębski Węgiel"]
+    LEGIA = fixture("Legia Warszawa", "Lech Poznań", day=2)
+    ANNOUNCED = "Tauron Liga kobiet: ŁKS Commercecon Łódź - LOTTO Chemik Police"
 
-    def test_question_about_matches_gets_todays_matches(self):
-        turn = reply_turn(self.QUESTION, matches=self.MATCHES)
+    def test_question_about_matches_gets_the_schedule_and_announcements(self):
+        turn = reply_turn(self.QUESTION, matches=[self.ANNOUNCED],
+                          fixtures=FixedFixtures(schedule=[self.LEGIA]))
 
-        self.assertIn(TODAYS_MATCHES_HINT.format(matches="; ".join(self.MATCHES)), turn)
+        matches = f"{self.LEGIA.describe_planned()}; {self.ANNOUNCED}"
+        self.assertIn(SCHEDULE_HINT.format(today="niedziela 1.11", matches=matches), turn)
+
+    def test_announced_match_already_in_the_schedule_is_listed_once(self):
+        announced = "Ekstraklasa: Legia Warszawa - Lech Poznań"
+
+        turn = reply_turn(self.QUESTION, matches=[announced],
+                          fixtures=FixedFixtures(schedule=[self.LEGIA]))
+
+        self.assertNotIn(announced, turn)
 
     def test_without_matches_the_model_is_told_it_knows_none(self):
-        self.assertIn(TODAYS_MATCHES_UNKNOWN, reply_turn(self.QUESTION))
+        self.assertIn(SCHEDULE_UNKNOWN, reply_turn(self.QUESTION))
 
-    def test_other_lines_get_no_matches(self):
-        self.assertNotIn(self.MATCHES[0], reply_turn(matches=self.MATCHES))
+    def test_other_lines_get_no_schedule(self):
+        turn = reply_turn(matches=[self.ANNOUNCED], fixtures=FixedFixtures(schedule=[self.LEGIA]))
+
+        self.assertNotIn(self.ANNOUNCED, turn)
+        self.assertNotIn(self.LEGIA.pairing, turn)
 
 
 class NewsTest(unittest.TestCase):
@@ -311,6 +366,35 @@ class FallbackTest(unittest.TestCase):
         line = create_responder().fallback_line(history, BOT)
 
         self.assertEqual(line, IN_CHARACTER_FALLBACKS[0])
+
+
+def book_with(**genders):
+    book = GenderBook()
+    for nick, gender in genders.items():
+        book.remember(nick, gender)
+    return book
+
+
+class GenderTest(unittest.TestCase):
+    def test_reply_names_the_gender_people_gave(self):
+        backend = ScriptedBackend(GOOD)
+        history = [("PEPSISEXIBOMBA", "nie jestem kobietą"), ("ala", "Sekretarka, jak tam?")]
+
+        create_responder(genders=book_with(PEPSISEXIBOMBA=Gender.MALE, ala=Gender.FEMALE)).reply(
+            backend, history, BOT, is_toned_down=False)
+
+        people = "ala - kobieta; PEPSISEXIBOMBA - mężczyzna"
+        self.assertIn(GENDER_NOTE.format(people=people), backend.last_user_turn)
+
+    def test_reply_without_known_genders_has_no_note(self):
+        self.assertNotIn("Płeć rozmówców", reply_turn())
+
+    def test_opener_names_the_gender_of_its_target(self):
+        backend = ScriptedBackend("Jak mija dzień?")
+
+        create_responder(genders=book_with(ola=Gender.FEMALE)).opener(backend, HISTORY, BOT, target="ola")
+
+        self.assertIn(GENDER_NOTE.format(people="ola - kobieta"), backend.last_user_turn)
 
 
 class OpenerTest(unittest.TestCase):

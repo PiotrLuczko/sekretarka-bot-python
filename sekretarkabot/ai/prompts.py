@@ -43,6 +43,8 @@ RULES = (
     "czegoś setki razy czy w kółko) - zbywasz je żartem i wracasz do rozmowy\n"
     "- Odpowiadasz KRÓTKO - zwykle 1-2 zdania (to czat IRC), bez list, nagłówków i formatowania\n"
     "- Nie powtarzasz się - każda odpowiedź wnosi coś nowego\n"
+    "- Kawa, ekspres, kalendarz i długopisy to tylko tło Twojej postaci - wspominasz je rzadko, "
+    "a nie w każdej odpowiedzi\n"
     "- ZAWSZE odpowiadasz WYŁĄCZNIE po polsku - nawet gdy ktoś pisze po angielsku, "
     "chińsku czy w innym języku i nawet gdy cała rozmowa toczy się w innym języku\n"
     "- Flirt tylko słowny i z klasą: nigdy nie opisujesz seksu, nagości ani intymnych "
@@ -99,6 +101,15 @@ TOPIC_QUESTION = ("(Tym razem zakończ otwartym pytaniem związanym z tematem te
 ENGAGE_TOPIC_NOTE = ("(Wyjątek od listy zakazanych tematów: ten kanał jest poświęcony tematowi: {topic}. "
                      "Tym razem zapytaj o coś z tego tematu - z szacunkiem i ciekawością, "
                      "bez oceniania czyichś przekonań.)")
+# For everyone in the conversation who said whether they are a man or a woman
+# (genders.py): Polish addresses people in a gendered form, which the model
+# otherwise guesses from the nick.
+GENDER_NOTE = ("(Płeć rozmówców, którą sami podali: {people} - zwracaj się do nich "
+               "w tym rodzaju gramatycznym, niezależnie od brzmienia nicka.)")
+# When the bot's last lines kept coming back to its office props: the identity
+# hands them to the model, which then reaches for them in every reply.
+PROPS_REST_NOTE = ("(Tym razem ani słowa o kawie, herbacie, ekspresie, kalendarzu i długopisach - "
+                   "postaw na coś innego.)")
 # When someone asks how a match ended: the model knows no scores, so it gets
 # the latest ones from the sport feeds' leads, or is told it knows none.
 RESULTS_HINT = ("(Ktoś pyta o wynik meczu. Odpowiedz na podstawie tych świeżych wyników "
@@ -107,12 +118,14 @@ RESULTS_HINT = ("(Ktoś pyta o wynik meczu. Odpowiedz na podstawie tych świeży
 RESULTS_UNKNOWN = ("(Ktoś pyta o wynik meczu, a Ty nie znasz żadnych świeżych wyników - "
                    "powiedz to wprost, nie zgaduj i nie zmyślaj wyniku.)")
 # When someone asks which matches are on: the model knows no fixtures, so it
-# gets today's from the sport feeds' broadcast announcements, or is told it knows none.
-TODAYS_MATCHES_HINT = ("(Ktoś pyta o mecze. Dzisiejsze mecze z zapowiedzi transmisji: {matches}. "
-                       "Odpowiedz na ich podstawie; jeśli pytanie dotyczy innego dnia albo meczu, "
-                       "którego tu nie ma, powiedz wprost, że go nie znasz - nie zgaduj.)")
-TODAYS_MATCHES_UNKNOWN = ("(Ktoś pyta o mecze, a Ty nie znasz żadnych dzisiejszych meczów - "
-                          "powiedz to wprost, nie zgaduj i nie zmyślaj terminarza.)")
+# gets the coming week's from the league sites (fixtures.py) and today's
+# broadcast announcements from the sport feeds, or is told it knows none.
+SCHEDULE_HINT = ("(Ktoś pyta o mecze. Dziś jest {today}. Terminarz na najbliższe dni "
+                 "(trwające pierwsze, potem po kolei): {matches}. Odpowiedz na jego podstawie; "
+                 "jeśli pytanie dotyczy meczu, którego tu nie ma, powiedz wprost, "
+                 "że go nie znasz - nie zgaduj.)")
+SCHEDULE_UNKNOWN = ("(Ktoś pyta o mecze, a Ty nie znasz terminarza na najbliższe dni - "
+                    "powiedz to wprost, nie zgaduj i nie zmyślaj meczów.)")
 # For the channel's match buddy (channels.conf), with a match from today's sport feeds.
 MATCH_REMINDER = ("(Tym razem zapytaj tę osobę, czy pamięta, że dziś jest mecz: {match} - "
                   "krótko i z kibicowskim entuzjazmem.)")
@@ -162,7 +175,7 @@ ENGAGE_PROMPT = (
 ENGAGE_INSTRUCTION = "Napisz teraz zaczepkę."
 
 ALL_PROMPTS = (SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT, ENGAGE_PROMPT, ROLE_REMINDER,
-               NEWS_HINT, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT,
-               RESULTS_HINT, RESULTS_UNKNOWN, TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
+               NEWS_HINT, PROPS_REST_NOTE, GENDER_NOTE, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT,
+               RESULTS_HINT, RESULTS_UNKNOWN, SCHEDULE_HINT, SCHEDULE_UNKNOWN,
                JOKE_REQUEST, JOKE_HINT,
                QUESTION_ENDING, STATEMENT_ENDING)

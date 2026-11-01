@@ -6,3 +6,5 @@ logs/
 invited_channels.txt
 news_cache.json
 news_cache.json.tmp
+genders.json
+genders.json.tmp

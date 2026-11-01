@@ -13,6 +13,7 @@ CHANNELS_CONF = os.path.join(ROOT, "channels.conf")
 AI_CONF = os.path.join(ROOT, "ai.conf")
 API_KEYS_CONF = os.path.join(ROOT, "api_keys.conf")
 INVITED_CHANNELS_FILE = os.path.join(ROOT, "invited_channels.txt")
+GENDERS_FILE = os.path.join(ROOT, "genders.json")
 NEWS_CACHE_FILE = os.path.join(ROOT, "news_cache.json")
 
 VALID_BACKENDS = {"openrouter", "llamacpp"}

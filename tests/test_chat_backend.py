@@ -56,8 +56,8 @@ class ReasoningTest(unittest.TestCase):
     def test_reasoning_is_switched_off(self):
         self.assertEqual(self.reasoning_sent(REASONING_OFF), {"enabled": False})
 
-    def test_reasoning_can_be_switched_on(self):
-        self.assertEqual(self.reasoning_sent(REASONING_ON), {"enabled": True})
+    def test_switched_on_reasoning_is_kept_short(self):
+        self.assertEqual(self.reasoning_sent(REASONING_ON), {"enabled": True, "effort": "low"})
 
 
 if __name__ == "__main__":

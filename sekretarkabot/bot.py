@@ -7,8 +7,10 @@ from collections import defaultdict, deque
 
 from .activity import ChannelActivity
 from .ai import ALL_PROMPTS, LlamaCppBackend, OpenRouterBackend
-from .config import (INVITED_CHANNELS_FILE, NEWS_CACHE_FILE, default_channel,
+from .config import (GENDERS_FILE, INVITED_CHANNELS_FILE, NEWS_CACHE_FILE, default_channel,
                      load_ai_conf, load_api_keys, load_bot_conf, load_channel_config)
+from .fixtures import DEFAULT_SOURCES, Fixtures
+from .genders import Gender, GenderBook, declared_gender
 from .follow_ups import FOLLOW_UP_WINDOW, OpenConversations, addressee_of
 from .hours import is_within
 from .invites import InvitedChannels
@@ -37,7 +39,7 @@ DEFAULT_CONTEXT_MSGS = 50       # overridden by ai.conf context_messages
 MAX_BUFFERED_CHARS = 450
 MAX_LINES = 4
 HEALTH_INTERVAL = 60            # seconds
-NEWS_CHECK_INTERVAL = 300       # seconds; News itself decides which feeds are due
+NEWS_CHECK_INTERVAL = 300       # seconds; News and Fixtures decide which sources are due
 TICK_INTERVAL = 60              # seconds between engage checks
 MINUTE = 60
 HOUR = 3600
@@ -55,7 +57,8 @@ CHANNEL_PREFIXES = ("#", "&")
 
 class Bot:
     def __init__(self, channels=None, ai_conf=None, api_keys=None,
-                 bot_conf=None, backends=None, invited=None, news=None):
+                 bot_conf=None, backends=None, invited=None, news=None, fixtures=None,
+                 genders=None):
         self.channels = channels if channels is not None else load_channel_config()
         self.ai_conf = ai_conf if ai_conf is not None else load_ai_conf()
         keys = api_keys if api_keys is not None else load_api_keys()
@@ -68,10 +71,14 @@ class Bot:
         self.reports = MisbehaviourReports()
         self.news = news if news is not None else News(
             self.ai_conf["news_feeds"], self.ai_conf["news_chance"], NewsCache(NEWS_CACHE_FILE))
+        self.fixtures = fixtures if fixtures is not None else Fixtures(DEFAULT_SOURCES)
+        self.genders = genders if genders is not None else GenderBook(GENDERS_FILE)
         self.responder = Responder(
             ReplyGuard(protected_texts=ALL_PROMPTS, secrets=self._secrets(keys)),
             SlidingWindowLimiter(self.ai_conf["max_calls_per_minute"], MINUTE),
             self.news,
+            self.fixtures,
+            self.genders,
         )
         self.replies_per_nick = SlidingWindowLimiter(
             self.ai_conf["max_replies_per_nick_per_hour"], HOUR)
@@ -291,6 +298,7 @@ class Bot:
     def on_nick(self, old_nick, new_nick):
         self.activity.renamed(old_nick, new_nick)
         self.conversations.renamed(old_nick, new_nick)
+        self.genders.renamed(old_nick, new_nick)
         with self.lock:
             # the toned-down persona follows the person, not the nick
             if old_nick.lower() in self.minors:
@@ -300,6 +308,7 @@ class Bot:
         if self.is_own_nick(nick) or self._is_ignored(nick):
             return
         self._note_minor(nick, text)
+        self._note_gender(nick, text)
 
         if self.is_channel(target):
             self._handle_channel_message(nick, target, text)
@@ -315,6 +324,13 @@ class Bot:
         log.info("%s said they are under 18; flirting disabled around them", nick)
         with self.lock:
             self.minors.add(nick.lower())
+
+    def _note_gender(self, nick, text):
+        gender = declared_gender(strip_irc_codes(text))
+        if gender is Gender.UNKNOWN or self.genders.of(nick) is gender:
+            return
+        log.info("%s said they are %s", nick, gender.name.lower())
+        self.genders.remember(nick, gender)
 
     def is_toned_down(self, conv):
         """True when anyone in the current conversation window is a known minor."""
@@ -610,6 +626,7 @@ class Bot:
             if now - last_news >= NEWS_CHECK_INTERVAL:
                 last_news = now
                 self._refresh_news()
+                self._refresh_fixtures()
             if now - last_tick >= TICK_INTERVAL and self.irc.registered:
                 last_tick = now
                 try:
@@ -623,6 +640,12 @@ class Bot:
             self.news.refresh()
         except Exception:
             log.exception("news refresh failed")
+
+    def _refresh_fixtures(self):
+        try:
+            self.fixtures.refresh()
+        except Exception:
+            log.exception("fixtures refresh failed")
 
     def _check_backends(self):
         for b in self.backends.values():

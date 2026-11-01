@@ -2,10 +2,11 @@ from .base import AIBackend, ChatBackend
 from .conversation import build_chat, tidy_reply, with_user_note
 from .llamacpp import LlamaCppBackend
 from .openrouter import OpenRouterBackend
-from .prompts import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT,
-                      ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, QUESTION_ENDING,
+from .prompts import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, GENDER_NOTE,
+                      ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
+                      PROPS_REST_NOTE, QUESTION_ENDING,
                       RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
-                      STATEMENT_ENDING, SYSTEM_PROMPT, TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
+                      SCHEDULE_HINT, SCHEDULE_UNKNOWN, STATEMENT_ENDING, SYSTEM_PROMPT,
                       TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION)
 
 __all__ = [
@@ -16,14 +17,16 @@ __all__ = [
     "TONED_DOWN_SYSTEM_PROMPT",
     "ROLE_REMINDER",
     "NEWS_HINT",
+    "PROPS_REST_NOTE",
+    "GENDER_NOTE",
     "TOPIC_QUESTION",
     "ENGAGE_TOPIC_NOTE",
     "MATCH_REMINDER",
     "CHEEKY_HINT",
     "RESULTS_HINT",
     "RESULTS_UNKNOWN",
-    "TODAYS_MATCHES_HINT",
-    "TODAYS_MATCHES_UNKNOWN",
+    "SCHEDULE_HINT",
+    "SCHEDULE_UNKNOWN",
     "JOKE_REQUEST",
     "JOKE_HINT",
     "QUESTION_ENDING",

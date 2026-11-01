@@ -189,6 +189,15 @@ class MentionTest(unittest.TestCase):
 
         self.assertEqual(news.headline_to_mention(), SPORT)
 
+    def test_offers_no_headline_published_long_ago(self):
+        old = "Siatkarska sobota na antenach Polsatu Sport"
+        published = NOON - datetime.timedelta(seconds=MAX_HEADLINE_AGE + 1)
+        news = create_news(FeedSource(feed(item(old, published), item(SPORT))))
+
+        news.refresh()
+
+        self.assertEqual(news.headline_to_mention(), SPORT)
+
     def test_offers_nothing_before_the_first_refresh(self):
         news = create_news(FeedSource(rss(SPORT)))
 

@@ -8,6 +8,7 @@ DEFAULT_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "google/gemma-4-e4b"
 REASONING_OFF = "off"
 REASONING_ON = "on"
+REASONING_EFFORT = "low"
 
 
 class OpenRouterBackend(ChatBackend):
@@ -26,7 +27,12 @@ class OpenRouterBackend(ChatBackend):
     def _request_options(self):
         # Reasoning models (e.g. GLM) think within max_tokens, leaving a short
         # chat reply too few tokens: it gets cut mid-sentence or comes back empty.
-        return {"reasoning": {"enabled": self.reasoning == REASONING_ON}}
+        # Some of them refuse to switch it off, so "on" asks for as little as
+        # they allow: at the default (medium) effort GLM used up all 1000 tokens
+        # on long conversations, at low it thinks for a few dozen.
+        if self.reasoning == REASONING_ON:
+            return {"reasoning": {"enabled": True, "effort": REASONING_EFFORT}}
+        return {"reasoning": {"enabled": False}}
 
     def _headers(self):
         h = super()._headers()

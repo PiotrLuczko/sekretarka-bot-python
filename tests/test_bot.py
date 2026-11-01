@@ -11,7 +11,8 @@ from sekretarkabot.invites import InvitedChannels
 from sekretarkabot.irc_client import WhoisResult
 from sekretarkabot.safety import (ENDLESS_TASK_REPLY, IN_CHARACTER_FALLBACKS,
                                   REFUSAL_REPLY, SELFHARM_REPLY)
-from tests.fakes import FixedNews, ScriptedBackend
+from sekretarkabot.genders import Gender, GenderBook
+from tests.fakes import FixedFixtures, FixedNews, ScriptedBackend
 
 CHANNEL = "#test"
 BOT_NICK = "Sekretarka"
@@ -38,7 +39,7 @@ def create_invited_channels(limit=10):
 
 
 def create_bot(backend, ignore=(), max_replies_per_nick_per_hour=40, invited=None,
-               accept_invites=True, news=None):
+               accept_invites=True, news=None, genders=None):
     ai_conf = default_ai_conf()
     ai_conf.update(backend="fake", max_replies_per_nick_per_hour=max_replies_per_nick_per_hour)
     # engage off: random butting-in would make the tests non-deterministic;
@@ -55,6 +56,8 @@ def create_bot(backend, ignore=(), max_replies_per_nick_per_hour=40, invited=Non
         backends={"fake": backend},
         invited=invited if invited is not None else create_invited_channels(),
         news=news or FixedNews(),
+        fixtures=FixedFixtures(),
+        genders=genders or GenderBook(),
     )
     bot.sent = []
     bot.message_sent = threading.Event()
@@ -277,6 +280,25 @@ class ChannelTopicTest(unittest.TestCase):
 
 
 MATCH = "Tauron Liga: Skra Bełchatów - Warta Zawiercie"
+
+
+class GenderMemoryTest(unittest.TestCase):
+    def test_remembers_a_declared_gender(self):
+        genders = GenderBook()
+        bot = create_bot(ScriptedBackend(GOOD), genders=genders)
+
+        bot.on_message("PEPSISEXIBOMBA", CHANNEL, "ale ja nie jestem kobietą")
+
+        self.assertIs(genders.of("PEPSISEXIBOMBA"), Gender.MALE)
+
+    def test_gender_follows_a_nick_change(self):
+        genders = GenderBook()
+        bot = create_bot(ScriptedBackend(GOOD), genders=genders)
+        bot.on_message("ola", CHANNEL, "jestem dziewczyną")
+
+        bot.on_nick("ola", "ola_nowa")
+
+        self.assertIs(genders.of("ola_nowa"), Gender.FEMALE)
 
 
 class MatchBuddyTest(unittest.TestCase):

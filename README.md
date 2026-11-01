@@ -103,6 +103,8 @@ Sekretarka to seksowna, pewna siebie i uwodzicielska sekretarka z klasą: zalotn
 
 **Ochrona niepełnoletnich**: gdy ktoś napisze, że ma mniej niż 18 lat („mam 14 lat”, „jestem w 7 klasie”, „I'm 15”), bot zapamiętuje ten nick (także po zmianie nicku) i dopóki ta osoba jest w oknie kontekstu rozmowy, używa wyciszonej persony (`TONED_DOWN_SYSTEM_PROMPT`): ciepło i zabawnie, ale zero flirtu. Pamięć jest tylko w RAM — po restarcie bota znika.
 
+**Płeć rozmówców** (`genders.py`): gdy ktoś napisze o sobie „jestem facetem / mężczyzną / chłopakiem”, „nie jestem kobietą” albo „jestem kobietą / dziewczyną”, „nie jestem facetem”, bot zapamiętuje to dla nicka (także po zmianie nicku i po restarcie — w `genders.json`, gitignored). Model dostaje wtedy w każdej odpowiedzi i zaczepce notkę, jak zwracać się do tych osób, bo inaczej zgaduje płeć z nicka (PEPSISEXIBOMBA był „drogą pepsi” mimo „nie jestem kobietą”). Liczy się tylko to, co ktoś mówi o sobie — końcówki czasowników („załatwiłem”) nie, bo „-łem” to równie często rzeczownik („kanałem”).
+
 Na pytanie „jesteś botem?” Sekretarka nie twierdzi, że jest człowiekiem, ale też nie wychodzi z roli — odpowiada zalotnie i wymijająco (bot ma też ustawiony tryb IRC `+B`).
 
 **Zaczepki proaktywne są zawsze neutralne**: bot nigdy nie zaczepia figlarnie ani nie flirtuje — do tego używa osobnego promptu (`ENGAGE_PROMPT`) z wyraźnym zakazem kokietania i podrywu. Figlarność dotyczy tylko odpowiedzi, gdy ktoś sam do niego napisze.
@@ -112,7 +114,7 @@ Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
 - `context_messages` (w `ai.conf`, default 50) — ile ostatnich wiadomości trafia do kontekstu; **własne odpowiedzi bota też są zapamiętywane**, więc model widzi całą wymianę i wraca do wcześniejszych wątków,
 - `temperature` (default 0.7) — niższa wartość = wierniejsza, spójniejsza rola; wyższa = bardziej kreatywna,
 - `max_tokens` (default 200) — limit długości jednej odpowiedzi; jeśli model zostanie ucięty limitem (`finish_reason = length`), bot wysyła tylko pełne zdania, a gdy nie ma żadnego — ponawia zapytanie,
-- `openrouter_reasoning` (default `off`) — wyłącza „myślenie” modeli rozumujących, które liczy się do `max_tokens` i zostawia za mało miejsca na odpowiedź (stąd ucięte w pół zdania albo puste odpowiedzi). Niektóre modele (np. `z-ai/glm-5.3-flash`) nie pozwalają go wyłączyć — OpenRouter odrzuca wtedy każde zapytanie (HTTP 400 „Reasoning is mandatory”), więc trzeba ustawić `on` i dać większy `max_tokens` (np. 1000),
+- `openrouter_reasoning` (default `off`) — wyłącza „myślenie” modeli rozumujących, które liczy się do `max_tokens` i zostawia za mało miejsca na odpowiedź (stąd ucięte w pół zdania albo puste odpowiedzi). Niektóre modele (np. `z-ai/glm-5.3-flash`) nie pozwalają go wyłączyć — OpenRouter odrzuca wtedy każde zapytanie (HTTP 400 „Reasoning is mandatory”), więc trzeba ustawić `on` i dać większy `max_tokens` (np. 1000). `on` prosi o jak najkrótsze myślenie (`effort: low`): przy domyślnym (średnim) GLM w długiej rozmowie zużywał na nie wszystkie 1000 tokenów i odpowiedź wracała pusta,
 - prompt systemowy zawiera twarde zasady roli („ZAWSZE odpowiadasz jako Sekretarka...”),
 - `presence_penalty` 0.3 — ogranicza powtarzanie się w długich rozmowach,
 - **pytania co którąś odpowiedź**: przy ok. 40% odpowiedzi bot dostaje prośbę o zakończenie otwartym pytaniem, przy pozostałych — o zakończenie bez pytania (`QUESTION_CHANCE` w `responder.py`); zaczepki zawsze kończą się pytaniem.
@@ -128,11 +130,19 @@ Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo �
 Model nie zna bieżących wydarzeń, więc bot co 2 godziny pobiera nagłówki z kanałów RSS (`news_feeds` w `ai.conf`; domyślnie Polsat News „Polska”, Polsat Sport „Piłka nożna” i „Siatkówka”). Przy `news_chance` procentach odpowiedzi (default 15) losuje najpierw kanał, potem jeden nagłówek, i prosi model o krótką, lekką wzmiankę — bez opowiadania się po żadnej stronie i bez dopowiadania faktów spoza nagłówka.
 
 - nagłówki o śmierci, przemocy, wypadkach i katastrofach (`SENSITIVE_RE`) oraz wyglądające na injection są odrzucane,
-- nagłówki starsze niż 6 h (np. gdy kanał długo nie odpowiada) nie są używane,
+- nagłówki opublikowane ponad 6 h temu albo z kanału, który od 6 h nie odpowiada, nie są używane (kanał trzyma też wpisy sprzed kilku dni — wczorajsza „siatkarska sobota” nie jest dzisiejszą wiadomością),
 - zaczepki nigdy nie dostają nagłówków (zostają neutralne),
 - nagłówki są zapisywane w `news_cache.json` (gitignored) — odpowiedzi biorą je z pamięci, nic nie jest pobierane w trakcie odpowiadania, a restart bota nie pobiera kanałów od nowa, dopóki nie minęły 2 godziny,
 - **wyniki meczów**: gdy ktoś pyta o wynik („jaki był wynik?”, „kto wygrał?”, „jak poszło Skrze?” — `intents.py`), bot przekazuje modelowi do 8 najnowszych wyników z ostatnich 3 dni. Biorą się z leadów (opisów) wpisów w kanałach sportowych, np. „Jurajscy Rycerze rozbili niepokonanych rywali!: PGE GiEK Skra Bełchatów przegrała z Aluron CMC Wartą Zawiercie 0:3 …”. Godzina meczu („o 19:00”) nie jest brana za wynik. Gdy wyniku pytanego meczu nie ma (albo nie ma żadnych), bot mówi wprost, że go nie zna, zamiast zgadywać. Wynik pojawia się dopiero, gdy Polsat Sport opublikuje relację i bot odświeży kanał (co 2 h),
 - `news_feeds =` (puste) wyłącza pobieranie; `news_chance = 0` wyłącza same wzmianki (przypomnienia o meczach dla `match_buddy` dalej działają).
+
+## Terminarz i wyniki lig (`fixtures.py`)
+
+Kanały RSS zapowiadają mecz dopiero w dniu meczu i bez godziny, a wynik podają tylko w części leadów. Dlatego bot co godzinę pobiera też terminarze ze stron lig (`DEFAULT_SOURCES`): Tauron Ligi i Tauron Ligi kobiet (siatkówka, `tauronliga.pl` i `tauronligakobiet.pl/games.html`), Ekstraklasy (`ekstraklasa.org/terminarz`) i Betclic 1. Ligi (`90minut.pl`). Strona 1. ligi na 90minut.pl ma numer per sezon (`liga14676.html` = 2026/2027) — przed nowym sezonem trzeba go zmienić:
+
+- **pytanie o mecze** („jakie są dziś mecze?”, „kto dziś gra?”, „o której gra Skra?”, „kiedy gra Legia?” — `intents.py`): model dostaje dzisiejszą datę i terminarz na 7 dni (trwające mecze najpierw), a do tego dzisiejsze zapowiedzi transmisji z RSS z lig, których strony nie są pobierane (np. 1. liga siatkówki). Mecz, który jest w obu źródłach, pojawia się raz. Do promptu idzie najwyżej 12 meczów, więc mecze drużyny wymienionej w pytaniu („kiedy gra ZAKSA?”, „wynik Wisły?” — porównanie po pierwszych 4 literach, bo nazwy się odmieniają) idą na początek, Gdy nic nie ma, bot mówi wprost, że terminarza nie zna,
+- **pytanie o wynik**: przed wynikami z leadów RSS model dostaje wyniki z ostatnich 3 dni ze stron lig (w siatkówce — sety),
+- wynik trwającego meczu nie jest podawany (może być sprzed godziny); 90minut.pl nie odróżnia trwającego meczu od nierozpoczętego, więc mecz 1. ligi w trakcie znika z terminarza, a wynik pojawia się po jego końcu; strona, która nie odpowiada, zostaje przy ostatnio pobranym terminarzu.
 
 ### Przypomnienia o meczach (`match_buddy` w `channels.conf`)
 
@@ -194,10 +204,12 @@ sekretarkabot/
   onoff.py             włącznik z onoff.conf (start/stop bez systemd)
   invites.py           zapamiętane kanały z zaproszeń (invited_channels.txt)
   news.py              nagłówki i wyniki meczów z RSS (polityka, sport)
+  fixtures.py          terminarze i wyniki ze stron lig (Tauron Liga i Liga kobiet, Ekstraklasa, 1. liga)
   reports.py           odrzucone prośby z priv zapamiętane dla właścicieli kanałów
   mentions.py          czy wiadomość woła bota (nick + odmiana/zdrobnienia z nick_aliases)
   follow_ups.py        z kim bot właśnie rozmawia na kanale (dalsza rozmowa bez nicku)
-  intents.py           o co prosi wiadomość: wynik meczu, dowcip
+  intents.py           o co prosi wiadomość: wynik meczu, terminarz, dowcip
+  genders.py           płeć, którą rozmówcy podali o sobie (genders.json)
   text.py              normalizacja tekstu pod dopasowania (polskie znaki, zero-width, fullwidth)
   responder.py         generowanie odpowiedzi: wybór persony, kontrola, ponowienie, fallback
   config.py            parsowanie bot.conf / ai.conf / channels.conf / api_keys.conf

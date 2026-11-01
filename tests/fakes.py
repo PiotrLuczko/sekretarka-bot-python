@@ -1,5 +1,8 @@
 """Test doubles shared by the test modules."""
+import datetime
+
 from sekretarkabot.ai import AIBackend
+from sekretarkabot.fixtures import LEAGUE_TIMEZONE
 
 
 class ScriptedBackend(AIBackend):
@@ -40,6 +43,27 @@ class FakeClock:
 
     def advance(self, seconds):
         self.now += seconds
+
+
+class FixedFixtures:
+    """Offers the same schedule and results (Fixture lists) every time, on a fixed day."""
+
+    def __init__(self, schedule=(), results=(), now=None):
+        self.upcoming = list(schedule)
+        self.finished = list(results)
+        self.moment = now or datetime.datetime(2026, 11, 1, 12, 0, tzinfo=LEAGUE_TIMEZONE)
+
+    def refresh(self):
+        pass
+
+    def now(self):
+        return self.moment
+
+    def schedule(self):
+        return self.upcoming
+
+    def results(self):
+        return self.finished
 
 
 class FixedNews:

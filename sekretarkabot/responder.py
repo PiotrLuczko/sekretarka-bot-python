@@ -2,21 +2,29 @@
 import dataclasses
 import logging
 import random
+import re
 
-from .ai import (CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE,
-                 JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN,
-                 ROLE_REMINDER, STATEMENT_ENDING,
-                 SYSTEM_PROMPT, TODAYS_MATCHES_HINT, TODAYS_MATCHES_UNKNOWN,
+from .ai import (CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
+                 JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, PROPS_REST_NOTE,
+                 QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER, STATEMENT_ENDING,
+                 SCHEDULE_HINT, SCHEDULE_UNKNOWN, SYSTEM_PROMPT,
                  TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION,
                  build_chat, tidy_reply, with_user_note)
+from .fixtures import result_lines, schedule_lines, today_in_words
 from .intents import asks_about_result, asks_about_schedule, asks_for_joke
 from .safety import IN_CHARACTER_FALLBACKS, correction_for
+from .text import normalize_for_matching
 
 log = logging.getLogger("sekretarkabot.responder")
 
 RECENT_OWN_REPLIES = 5  # how many of the bot's last lines a new one must not repeat
 EMPTY_RESPONSE_RETRIES = 1  # providers (OpenRouter especially) now and then answer with nothing
 QUESTION_CHANCE = 0.4       # share of replies asked to end with a question
+PROPS_WINDOW = 3            # the bot's last lines checked for its office props...
+PROPS_LIMIT = 2             # ...and how many of them may mention one before a rest
+# matched against normalize_for_matching text; "kawał" (a joke) is not coffee
+PROPS_RE = re.compile(r"\b(kaw(a|y|e|ie|ka|ke|ki|ce|usi\w*|ow\w*)|espresso|ekspres\w*"
+                      r"|herbat\w*|kalendarz\w*|filizan\w*|dlugopis\w*)\b")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,13 +66,17 @@ NO_CHANCES = ReplyChances()
 
 
 class Responder:
-    def __init__(self, reply_guard, call_budget, news, should_ask_question=None):
+    def __init__(self, reply_guard, call_budget, news, fixtures, genders, should_ask_question=None):
         """call_budget: SlidingWindowLimiter capping model calls (cost and flood protection);
-        news: offers a current headline now and then;
+        news: offers a current headline now and then, today's match announcements
+        and scores from news leads; fixtures: league schedules and results;
+        genders: GenderBook with what people said they are;
         should_ask_question: decides per reply whether it ends with a question."""
         self.reply_guard = reply_guard
         self.call_budget = call_budget
         self.news = news
+        self.fixtures = fixtures
+        self.genders = genders
         self.should_ask_question = should_ask_question or _draw_question
 
     def has_budget(self):
@@ -78,37 +90,48 @@ class Responder:
         instruction = (self._requested_instruction(_last_line_to_answer(history, bot_nick))
                        or self._reply_instruction(topic, match,
                                                   _drawn_extras(chances, is_toned_down)))
+        if _leans_on_props(_own_lines(history, bot_nick)):
+            instruction = f"{instruction} {PROPS_REST_NOTE}"
+        instruction += self._gender_note(_other_nicks(history, bot_nick))
         messages = build_chat(prompt, history, bot_nick, closing_instruction=instruction)
         return self._generate_in_role(messages, backend, bot_nick, history)
 
     def opener(self, backend, history, bot_nick, target, topic=NO_TOPIC, match=""):
         """A neutral line inviting target into the conversation."""
+        instruction = self._opener_instruction(topic, match) + self._gender_note([target])
         messages = build_chat(ENGAGE_PROMPT.format(nick=target), history, bot_nick,
-                              closing_instruction=self._opener_instruction(topic, match))
+                              closing_instruction=instruction)
         return self._generate_in_role(messages, backend, bot_nick, history)
 
+    def _gender_note(self, nicks):
+        """" (Płeć rozmówców...)" for the people with a known gender, else ""."""
+        people = self.genders.describe(nicks)
+        return f" {GENDER_NOTE.format(people=people)}" if people else ""
+
     def _requested_instruction(self, line):
-        """For a line asking for a result, today's matches or a joke, or "" for any other."""
+        """For a line asking for a result, the schedule or a joke, or "" for any other."""
         if asks_about_result(line):
-            return self._results_instruction()
+            return self._results_instruction(line)
         if asks_about_schedule(line):
-            return self._todays_matches_instruction()
+            return self._schedule_instruction(line)
         if asks_for_joke(line):
             return f"{ROLE_REMINDER} {JOKE_REQUEST}"
         return ""
 
-    def _results_instruction(self):
+    def _results_instruction(self, question):
         # the answer is the point of such a line, so nothing else is asked for
-        results = self.news.recent_results()
+        results = result_lines(self.fixtures.results(), self.news.recent_results(), question)
         if not results:
             return f"{ROLE_REMINDER} {RESULTS_UNKNOWN}"
         return f"{ROLE_REMINDER} {RESULTS_HINT.format(results='; '.join(results))}"
 
-    def _todays_matches_instruction(self):
-        matches = self.news.todays_matches()
+    def _schedule_instruction(self, question):
+        matches = schedule_lines(self.fixtures.schedule(), self.news.todays_matches(), question)
         if not matches:
-            return f"{ROLE_REMINDER} {TODAYS_MATCHES_UNKNOWN}"
-        return f"{ROLE_REMINDER} {TODAYS_MATCHES_HINT.format(matches='; '.join(matches))}"
+            return f"{ROLE_REMINDER} {SCHEDULE_UNKNOWN}"
+        hint = SCHEDULE_HINT.format(today=today_in_words(self.fixtures.now()),
+                                    matches="; ".join(matches))
+        return f"{ROLE_REMINDER} {hint}"
 
     def _reply_instruction(self, topic, match, extras):
         # a match reminder or topic question is the whole point of such a
@@ -189,9 +212,20 @@ def _drawn_extras(chances, is_toned_down):
     return extras
 
 
+def _leans_on_props(own_lines):
+    recent = own_lines[-PROPS_WINDOW:]
+    mentions = sum(1 for line in recent if PROPS_RE.search(normalize_for_matching(line)))
+    return mentions >= PROPS_LIMIT
+
+
 def _last_line_to_answer(history, bot_nick):
     others = [text for nick, text in history if nick.lower() != bot_nick.lower()]
     return others[-1] if others else ""
+
+
+def _other_nicks(history, bot_nick):
+    """Everyone the bot is talking with, the latest speaker first."""
+    return [nick for nick, _ in reversed(history) if nick.lower() != bot_nick.lower()]
 
 
 def _own_lines(history, bot_nick):
