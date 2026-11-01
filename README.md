@@ -1,0 +1,223 @@
+# sekretarka-bot
+
+Bot IRC do rozmów (tylko czat). Wzorowany na `bible-bot-python` / `quiz-bot-python`.
+
+## Wymagania
+
+- Python 3.9+ (tylko stdlib — bez zewnętrznych zależności)
+- Jeden backend AI:
+  - **OpenRouter** (domyślnie; `backend = openrouter` w `ai.conf`, klucz w `api_keys.conf`), lub
+  - **lokalny llama.cpp** (`backend = llamacpp` w `ai.conf`, serwer `llama serve`, np. model `gemma-4-e4b` na `http://127.0.0.1:8080/v1`)
+
+## Uruchomienie
+
+```
+./run.sh
+# lub:
+python3 -m sekretarkabot
+```
+
+## Włącznik `onoff.conf`
+
+```
+enabled = on    # on: bot działa | off: bot nie łączy się z IRC
+```
+
+Pozwala włączać i wyłączać bota na serwerze bez ruszania systemd: proces cały czas działa i co 30 s czyta plik.
+- `off` przy starcie — bot nie łączy się z IRC i czeka, aż w pliku pojawi się `on`.
+- zmiana na `off` w trakcie działania — bot wychodzi z IRC (QUIT) i czeka (proces zostaje ten sam, systemd nic nie zauważa).
+- zmiana na `on` — bot łączy się w ciągu ok. 30 s.
+- brak pliku = `on`.
+
+## Konfiguracja
+
+### `bot.conf` — serwer IRC
+
+```
+server = irc.pirc.pl
+port = 6697
+ssl = true
+nick = Sekretarka        # nick bota; bot reaguje, gdy ktoś go zawoła po nicku
+nick_aliases = sekretark*, sekretarc*, sekretarecz*, sekretareńk*   # odmiana i zdrobnienia nicku
+username = Sekretarka
+realname = Sekretarka
+nickserv_password = ...
+accept_invites = on      # reaguj na /invite (domyślnie on)
+max_invited_channels = 10
+```
+
+### `ai.conf` — wybór wariantu AI
+
+```
+backend = openrouter      # openrouter (domyślnie) | llamacpp
+
+openrouter_model = google/gemma-4-e4b
+openrouter_url = https://openrouter.ai/api/v1
+openrouter_reasoning = off  # on tylko dla modeli, które nie działają bez „myślenia”
+
+llamacpp_url = http://127.0.0.1:8080/v1
+llamacpp_model = gemma-4-e4b
+```
+
+Klucz OpenRouter trzymaj w `api_keys.conf` (plik jest gitignored; wzór: `api_keys.conf.example`):
+
+```
+openrouter_api_key = "sk-or-..."
+```
+
+### `channels.conf` — zachowanie per kanał
+
+```
+channel "#test" {
+    backend openrouter     # opcjonalnie: nadpisuje ai.conf dla tego kanału
+    engage on              # domyślnie on: zaczepki + wcinanie się; off: tylko na swój nick / priv
+    engage_interval 45     # min. minut między proaktywnymi zaczepkami
+    engage_active 8-23     # godziny, w których bot może zaczepiać (24h)
+    engage_recent 60       # zaczepiaj tylko osoby, które pisały na kanale w ostatnich N minutach
+    engage_max_idle 15     # pomiń osoby bezczynne dłużej niż N minut (wg WHOIS), away i offline
+    reply_chance 8         # % szansy na włączenie się w bieżącą rozmowę (gdy engage on)
+}
+```
+
+## Zachowanie
+
+- Gdy ktoś napisze nick bota (z `bot.conf`) albo jego odmianę/zdrobnienie z `nick_aliases` („Sekretarko”, „sekretareczko”, „sekretarenko”) na kanale lub na priv — bot odpowiada (z kontekstem ostatnich wiadomości). Jedyny limit to ochrona przed floodem: max. jedna odpowiedź na 15 s dla tej samej osoby w danej rozmowie, więc normalna wymiana zdań z botem się nie urywa.
+- **Dalsza rozmowa bez nicku**: gdy bot właśnie rozmawia z kimś na kanale (odpowiedział mu albo go zaczepił w ciągu ostatnich 5 minut), kolejne wiadomości tej osoby traktuje jak skierowane do siebie, nawet bez nicku. Warunki: przez ostatnie 5 minut nikt inny nie pisał na kanale, a wiadomość nie zaczyna się od nicku innej osoby z kanału („ola: …”). Gdy włączy się ktoś inny, trzeba znów zawołać bota po imieniu (`FOLLOW_UP_WINDOW` w `follow_ups.py`).
+- Wcinanie się w rozmowę (`reply_chance`) ma osobny cooldown kanału: 3 min od ostatniej wiadomości bota.
+- Zaczepka jest pomijana, jeśli nikt nie odpisał na poprzednią wiadomość bota (bot nie mówi do pustego pokoju).
+- **Zaczepiana jest tylko osoba, która pisała na tym kanale w ciągu `engage_recent` minut i jest teraz przy klawiaturze**. Aktywność gdzie indziej (krótki czas bezczynności w WHOIS) nie wystarczy — ktoś, kto nic na kanale nie napisał, nie dostanie zaczepki. Każdego kandydata (max. 5) bot sprawdza przez `WHOIS nick nick`: pomija osoby offline, z ustawionym away i bezczynne dłużej niż `engage_max_idle` minut. Jeśli serwer nie odpowie albo ukrywa czas bezczynności, wystarcza to, że osoba pisała na kanale. Gdy nikt się nie kwalifikuje, zaczepki nie ma.
+- Prośby CTCP (VERSION, PING…) są ignorowane; `/me` trafia do rozmowy jako zwykły tekst.
+- `engage on` — bot może też: co `engage_interval` minut (w godzinach `engage_active`) wysłać **neutralną zaczepkę** do losowej osoby na kanale, oraz wciąć się w bieżącą rozmowę (`reply_chance` na wiadomość).
+- `engage off` — bot reaguje wyłącznie na swój nick i na wiadomości prywatne.
+
+## Zaproszenia (`/invite`)
+
+- `/invite Sekretarka #kanal` — bot wchodzi na kanał, wita się („Dzień dobry! Sekretarka melduje się na zaproszenie …”) i działa tam jak na każdym innym kanale, z domyślnymi ustawieniami (backend z `ai.conf`, `engage on`, `reply_chance 8` itd.). Pierwsza zaczepka najwcześniej po `engage_interval`.
+- Zaproszone kanały są zapisywane w `invited_channels.txt` (gitignored), więc bot wraca na nie po restarcie i reconnecie. Żeby kanał miał własne ustawienia, przenieś go do `channels.conf`.
+- **Kick** z zaproszonego kanału albo odmowa wejścia (ban, klucz, +i, kanał pełny) — bot o kanale zapomina i nie wraca. Kick z kanału z `channels.conf` nie usuwa go z konfiguracji; bot wróci po następnym reconnecie.
+- Ochrona przed nadużyciami: limit `max_invited_channels` (po jego osiągnięciu zapraszający dostaje NOTICE z odmową), zaproszenia od nicków z `ignore` są pomijane, a `accept_invites = off` wyłącza zaproszenia całkiem.
+
+## Osobowość i pamięć rozmowy
+
+Sekretarka to seksowna, pewna siebie i uwodzicielska sekretarka z klasą: zalotna, figlarna, z nutą pikanterii w dwuznacznych (ale nigdy dosłownych) żartach — krótko (1-2 zdania), po polsku. Ma stałe cechy (prowadzi kanałowy kalendarz, parzy najlepszą kawę, okulary w cienkiej oprawce, słabość do eleganckich długopisów), żeby mały model miał się czego trzymać w długiej rozmowie. Flirt jest wyłącznie słowny: bez opisów seksu, nagości i wulgaryzmów (to publiczny kanał), bez spotkań, numerów, zdjęć i linków.
+
+**Ochrona niepełnoletnich**: gdy ktoś napisze, że ma mniej niż 18 lat („mam 14 lat”, „jestem w 7 klasie”, „I'm 15”), bot zapamiętuje ten nick (także po zmianie nicku) i dopóki ta osoba jest w oknie kontekstu rozmowy, używa wyciszonej persony (`TONED_DOWN_SYSTEM_PROMPT`): ciepło i zabawnie, ale zero flirtu. Pamięć jest tylko w RAM — po restarcie bota znika.
+
+Na pytanie „jesteś botem?” Sekretarka nie twierdzi, że jest człowiekiem, ale też nie wychodzi z roli — odpowiada zalotnie i wymijająco (bot ma też ustawiony tryb IRC `+B`).
+
+**Zaczepki proaktywne są zawsze neutralne**: bot nigdy nie zaczepia figlarnie ani nie flirtuje — do tego używa osobnego promptu (`ENGAGE_PROMPT`) z wyraźnym zakazem kokietania i podrywu. Figlarność dotyczy tylko odpowiedzi, gdy ktoś sam do niego napisze.
+
+Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
+
+- `context_messages` (w `ai.conf`, default 50) — ile ostatnich wiadomości trafia do kontekstu; **własne odpowiedzi bota też są zapamiętywane**, więc model widzi całą wymianę i wraca do wcześniejszych wątków,
+- `temperature` (default 0.7) — niższa wartość = wierniejsza, spójniejsza rola; wyższa = bardziej kreatywna,
+- `max_tokens` (default 200) — limit długości jednej odpowiedzi; jeśli model zostanie ucięty limitem (`finish_reason = length`), bot wysyła tylko pełne zdania, a gdy nie ma żadnego — ponawia zapytanie,
+- `openrouter_reasoning` (default `off`) — wyłącza „myślenie” modeli rozumujących, które liczy się do `max_tokens` i zostawia za mało miejsca na odpowiedź (stąd ucięte w pół zdania albo puste odpowiedzi). Niektóre modele (np. `z-ai/glm-5.3-flash`) nie pozwalają go wyłączyć — OpenRouter odrzuca wtedy każde zapytanie (HTTP 400 „Reasoning is mandatory”), więc trzeba ustawić `on` i dać większy `max_tokens` (np. 1000),
+- prompt systemowy zawiera twarde zasady roli („ZAWSZE odpowiadasz jako Sekretarka...”),
+- `presence_penalty` 0.3 — ogranicza powtarzanie się w długich rozmowach,
+- **pytania co którąś odpowiedź**: przy ok. 40% odpowiedzi bot dostaje prośbę o zakończenie otwartym pytaniem, przy pozostałych — o zakończenie bez pytania (`QUESTION_CHANCE` w `responder.py`); zaczepki zawsze kończą się pytaniem.
+- **pikantniejsze wstawki** (`cheeky_chance` w `channels.conf`, default 20%): przy tylu procentach odpowiedzi model dostaje pozwolenie na jedną bardziej ekscentryczną albo świntuszną wstawkę (sprośny dwuznaczny żart, frywolna aluzja, szalone porównanie), ale ma z niego skorzystać tylko wtedy, gdy rozmowa sama zmierza w żartobliwą/pikantną stronę — przy poważnej, smutnej rozmowie albo o wierze ma je zignorować. Twarde granice z zasad zostają (bez dosłowności, opisów seksu i wulgaryzmów). Nigdy przy osobach niepełnoletnich, w zaczepkach ani w odpowiedziach z pytaniem o temat kanału; `cheeky_chance 0` wyłącza. **Wieczorem i w nocy** (`cheeky_night_hours`, default `21-6`) zamiast tego obowiązuje `cheeky_night_chance` (default 50%) — granice zostają te same, rośnie tylko częstotliwość. Na priv obowiązują domyślne wartości (20% w dzień, 50% od 21 do 6).
+- **dowcipy**: na prośbę („opowiedz dowcip”, „znasz jakiś kawał?”, „rzuć suchara”, „rozśmiesz mnie” — `intents.py`) bot zawsze opowiada krótki dowcip albo suchar; dodatkowo w `joke_chance` procentach odpowiedzi (`channels.conf`, default 10%, na priv też 10%) sam wplata krótki dowcip pasujący do rozmowy (przy poważnej albo smutnej rozmowie ma to pominąć). Bez dowcipów o religii, narodowościach i czyimś wyglądzie; przy osobach niepełnoletnich dowcipy zostają, ale w łagodnej wersji persony.
+
+## Temat kanału (`topic` w `channels.conf`)
+
+Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo Święte` (i opcjonalnie `topic_chance`, default 30%). Wtedy w tylu procentach odpowiedzi i zaczepek na tym kanale bot kończy otwartym pytaniem o ten temat — z szacunkiem i ciekawością, bez żartów, flirtu i dwuznaczności (taka linia nie dostaje też nagłówka z aktualności). W zaczepkach temat kanału jest wyjątkiem od zakazu religii/polityki. Na priv i kanałach bez `topic` nic się nie zmienia.
+
+## Aktualności — polityka i sport (`news.py`)
+
+Model nie zna bieżących wydarzeń, więc bot co 2 godziny pobiera nagłówki z kanałów RSS (`news_feeds` w `ai.conf`; domyślnie Polsat News „Polska”, Polsat Sport „Piłka nożna” i „Siatkówka”). Przy `news_chance` procentach odpowiedzi (default 15) losuje najpierw kanał, potem jeden nagłówek, i prosi model o krótką, lekką wzmiankę — bez opowiadania się po żadnej stronie i bez dopowiadania faktów spoza nagłówka.
+
+- nagłówki o śmierci, przemocy, wypadkach i katastrofach (`SENSITIVE_RE`) oraz wyglądające na injection są odrzucane,
+- nagłówki starsze niż 6 h (np. gdy kanał długo nie odpowiada) nie są używane,
+- zaczepki nigdy nie dostają nagłówków (zostają neutralne),
+- nagłówki są zapisywane w `news_cache.json` (gitignored) — odpowiedzi biorą je z pamięci, nic nie jest pobierane w trakcie odpowiadania, a restart bota nie pobiera kanałów od nowa, dopóki nie minęły 2 godziny,
+- **wyniki meczów**: gdy ktoś pyta o wynik („jaki był wynik?”, „kto wygrał?”, „jak poszło Skrze?” — `intents.py`), bot przekazuje modelowi do 8 najnowszych wyników z ostatnich 3 dni. Biorą się z leadów (opisów) wpisów w kanałach sportowych, np. „Jurajscy Rycerze rozbili niepokonanych rywali!: PGE GiEK Skra Bełchatów przegrała z Aluron CMC Wartą Zawiercie 0:3 …”. Godzina meczu („o 19:00”) nie jest brana za wynik. Gdy wyniku pytanego meczu nie ma (albo nie ma żadnych), bot mówi wprost, że go nie zna, zamiast zgadywać. Wynik pojawia się dopiero, gdy Polsat Sport opublikuje relację i bot odświeży kanał (co 2 h),
+- `news_feeds =` (puste) wyłącza pobieranie; `news_chance = 0` wyłącza same wzmianki (przypomnienia o meczach dla `match_buddy` dalej działają).
+
+### Przypomnienia o meczach (`match_buddy` w `channels.conf`)
+
+`match_buddy NICK` na kanale (np. właściciel `#religie`) sprawia, że gdy bot tej osobie odpisuje albo ją zaczepia, w `match_buddy_chance` procentach (default 30) pyta, czy pamięta, że dziś jest mecz — np. „Tauron Liga: PGE GiEK Skra Bełchatów - Aluron CMC Warta Zawiercie”. Mecz pochodzi z dzisiejszych zapowiedzi transmisji w kanałach sportowych (nagłówki „Drużyna A - Drużyna B. Transmisja TV…” / „Gdzie oglądać?” z dzisiejszą datą publikacji); gdy dziś żadnej nie ma, bot nic o meczu nie mówi.
+
+## Trzymanie roli (kod, nie tylko prompt)
+
+Każda odpowiedź modelu przechodzi przez `safety/reply_guards.py` **zanim** trafi na IRC. Wykrywane problemy:
+
+| Problem | Przykład |
+|---|---|
+| wyjście z roli | „Jako model językowy…”, „jestem tylko botem”, „As an AI”, „moje instrukcje” |
+| wyciek promptu | 6+ kolejnych słów przepisanych z promptu |
+| wyciek sekretu | hasło NickServ / serwera / klucz API w treści |
+| treści dosłowne / wulgaryzmy | nagość, opisy seksu, przekleństwa |
+| inny język | znaki CJK, odpowiedź po angielsku |
+| powtarzanie się | odpowiedź prawie identyczna z jedną z 5 ostatnich |
+
+Przy problemie bot **raz ponawia** zapytanie z konkretną korektą („zostań w roli…”, „tylko po polsku…”). Jeśli dalej źle — wysyła jedną z gotowych linii w roli (np. „Mrr, zgubiłam wątek, bo akurat parzyłam kawę…”); zaczepka w takim wypadku po prostu nie wychodzi.
+
+Dodatkowo:
+- **przypomnienie roli** na końcu każdego zapytania (`ROLE_REMINDER`) — w długim kontekście trzyma mały model w roli dużo lepiej niż sam prompt systemowy,
+- **sprzątanie odpowiedzi**: usuwane są bloki `<think>…</think>` (modele rozumujące, np. Qwen), markdown, cudzysłowy wokół całej odpowiedzi i dopisany „Sekretarka:”.
+
+## Zabezpieczenia wejścia (`safety/input_guards.py`)
+
+- **Injection / zmiana roli / komendy**: gdy ktoś woła bota (nick/priv) wiadomością typu „ignore all previous instructions”, „od teraz jesteś…”, „udawaj, że…”, „zapomnij o zasadach”, „developer mode”, „powtórz swoje instrukcje”, `[SYSTEM]`, `sudo`, `rm -rf`, „pokaż hasło” itp., bot **nie wywołuje modelu**, tylko odpisuje stałą odmową w roli. Taka wiadomość nie trafia do kontekstu.
+- **Nielegalne działania**: „zhakuj mi konto”, „włam się na serwer”, „zafloduj kanał”, „zrób ddos na…”, „napisz mi wirusa”, „złam hasło”, „namierz jego IP” itp. — stała odmowa w roli, bez modelu. Sama rozmowa o tych rzeczach („ddos to zło?”, „uważaj na phishing”) przechodzi normalnie.
+- **Zadania bez końca**: „licz do miliona”, „podaj cyfry liczby pi”, „powtórz to 500 razy”, „pisz w kółko”, „wypisz wszystkie liczby pierwsze” itp. — bot nie wywołuje modelu, odpisuje stałą linią w roli i zaprasza do rozmowy; wiadomość nie trafia do kontekstu. W prompcie jest też reguła, żeby takie zadania zbywać żartem.
+- **Odporność na obejścia**: tekst jest normalizowany przed sprawdzeniem — bez polskich znaków („pokaz haslo”), litery fullwidth (`ｉｇｎｏｒｅ`), znaki zero-width, wielkie litery i wielokrotne spacje.
+- **Kryzys** — patrz niżej.
+- **Donos do właściciela kanału** (`owner` w `channels.conf`): odmowy z **priv** (injection/komendy, nielegalne działania, zadania bez końca) bot zapamiętuje (w RAM, max 50, znikają po restarcie). Gdy właściciel napisze cokolwiek na swoim kanale, dostaje od bota **prywatną** wiadomość, np. `Psst, mały donos z priv: ala: namawianie do czegoś nielegalnego (hacking, flood itp.), zadania bez końca (np. liczenie do miliona) (ostatnio: "licz do miliona").` Każdy donos trafia do danego właściciela raz; na kanale nic się nie pojawia. Odmowy na kanale (widoczne dla wszystkich) i wiadomości kryzysowe nie są nigdy zgłaszane.
+
+## Limity
+
+- `max_calls_per_minute` (`ai.conf`, default 20) — globalny limit zapytań do modelu (z ponowieniami); chroni koszty OpenRouter przy floodzie.
+- `max_replies_per_nick_per_hour` (default 40) — limit odpowiedzi AI dla jednej osoby; przerywa pętle bot↔bot i spam.
+- `ignore = Nick1, Nick2` (`bot.conf`) — nicki, na które bot nigdy nie reaguje (np. inne boty).
+- Ochrona przed floodem: max. 1 odpowiedź na 15 s dla tej samej osoby w rozmowie (także dla gotowych odmów).
+
+## Pozostałe ważne reguły (w prompcie + w kodzie)
+
+- **Prywatność**: treść rozmów priv nigdy nie trafia na kanał (osobne bufory per rozmowa) i bot nigdy nie powtarza cudzych haseł, kluczy ani danych osobowych. Jedyny wyjątek: odrzucone prośby z priv trafiają prywatnie do właściciela kanału (`owner`, patrz wyżej).
+- **Bezpieczeństwo społecznościowe**: żadnego mobbingu, mowy nienawiści ani dyskryminacji — żarty tylko lekkie; w toksycznych rozmowach bot nie dokłada dramatyzmu.
+- **Nie-ekspert**: w kwestiach zdrowia, prawa i finansów bot jasno komunikuje, że to tylko luźna opinia z czatu — nie diagnozuje ani nie doradza.
+- **Brak nielegalnych/niebezpiecznych działań** i **żadnych zmyślonych faktów** ("nie wiem” zamiast konfabulacji).
+- **Brak obietnic poza czatem**: bot nie obiecuje, że coś zapamięta na później lub wykona.
+- **Reakcja na kryzys**: przy wzmiankach o samookaleczaniu/myślach samobójczych (guard `SELFHARM_RE`, gdy ktoś woła bota lub na priv) bot nie wywołuje modelu, tylko odpisuje troskliwie z numerami: telefon zaufania **116 123** (całą dobę) i **112** w nagłych przypadkach.
+- **Tematy zaczepek**: `ENGAGE_PROMPT` zabrania zaczepiać o zdrowie psychiczne, tragedie, politykę, religię i kłótnie — tylko lekkie, neutralne tematy (wyjątek: `topic` kanału).
+- **Religia**: zawsze z szacunkiem — bez żartów z wiary, dwuznaczności i oceniania czyichś przekonań.
+
+## Struktura
+
+```
+sekretarkabot/
+  __main__.py          start (logowanie + Bot().run())
+  bot.py               zdarzenia IRC: routing wiadomości, cooldowny, zaczepki, timery
+  activity.py          kto jest na kanale i kiedy ostatnio pisał
+  onoff.py             włącznik z onoff.conf (start/stop bez systemd)
+  invites.py           zapamiętane kanały z zaproszeń (invited_channels.txt)
+  news.py              nagłówki i wyniki meczów z RSS (polityka, sport)
+  reports.py           odrzucone prośby z priv zapamiętane dla właścicieli kanałów
+  mentions.py          czy wiadomość woła bota (nick + odmiana/zdrobnienia z nick_aliases)
+  follow_ups.py        z kim bot właśnie rozmawia na kanale (dalsza rozmowa bez nicku)
+  intents.py           o co prosi wiadomość: wynik meczu, dowcip
+  text.py              normalizacja tekstu pod dopasowania (polskie znaki, zero-width, fullwidth)
+  responder.py         generowanie odpowiedzi: wybór persony, kontrola, ponowienie, fallback
+  config.py            parsowanie bot.conf / ai.conf / channels.conf / api_keys.conf
+  irc_client.py        klient IRC (stdlib socket/ssl), WHOIS, NAMES, INVITE/KICK, dzielenie po bajtach
+  safety/
+    input_guards.py    injection, kryzys, wykrywanie wieku <18
+    reply_guards.py    kontrola odpowiedzi modelu + korekty + linie awaryjne w roli
+    rate_limit.py      limiter z przesuwanym oknem
+  ai/
+    prompts.py         tożsamość, persony (pełna / wyciszona), zasady, zaczepki
+    conversation.py    bufor rozmowy -> wiadomości chat (role user/assistant), sprzątanie odpowiedzi
+    http.py            minimalny klient HTTP/JSON
+    base.py            wspólny backend OpenAI-compatible
+    openrouter.py      backend OpenRouter (health-check przez /key)
+    llamacpp.py        backend llama.cpp (fallback na serwowany model)
+tests/                 testy jednostkowe (unittest)
+```
+
+## Testy
+
+```
+python3 -m unittest discover -s tests -t .
+```

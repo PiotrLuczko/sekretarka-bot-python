@@ -1,0 +1,310 @@
+import unittest
+
+from sekretarkabot.ai import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
+                              QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
+                              STATEMENT_ENDING,
+                              SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT,
+                              TOPIC_QUESTION)
+from sekretarkabot.responder import ChannelTopic, ReplyChances, Responder
+from sekretarkabot.safety import (IN_CHARACTER_FALLBACKS, ReplyGuard,
+                                  SlidingWindowLimiter)
+from tests.fakes import FixedNews, ScriptedBackend
+
+BOT = "Sekretarka"
+HISTORY = [("ala", "Sekretarka, jak tam?")]
+GOOD = "Wszystko w kalendarzu, kochanie - a u Ciebie?"
+OUT_OF_ROLE = "Jako model językowy nie mam uczuć."
+
+
+HEADLINE = "Polscy siatkarze na podium. W ostatnim meczu wygrali z Ukrainą"
+
+
+def create_responder(call_limit=100, asks_question=False, headline="", results=()):
+    return Responder(ReplyGuard(protected_texts=ALL_PROMPTS),
+                     SlidingWindowLimiter(call_limit, 60),
+                     FixedNews(headline, results=results),
+                     should_ask_question=lambda: asks_question)
+
+
+class ReplyTest(unittest.TestCase):
+    def test_good_reply_is_used_as_is(self):
+        backend = ScriptedBackend(GOOD)
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, GOOD)
+        self.assertEqual(len(backend.requests), 1)
+
+    def test_every_request_closes_with_role_reminder(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertIn(ROLE_REMINDER, backend.last_user_turn)
+
+    def test_drawn_question_asks_to_end_with_one(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder(asks_question=True).reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertTrue(backend.last_user_turn.endswith(QUESTION_ENDING))
+
+    def test_otherwise_asks_to_end_without_question(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder(asks_question=False).reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertTrue(backend.last_user_turn.endswith(STATEMENT_ENDING))
+
+    def test_out_of_role_reply_is_retried_with_correction(self):
+        backend = ScriptedBackend(OUT_OF_ROLE, GOOD)
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, GOOD)
+        self.assertIn("Zostań w roli", backend.last_user_turn)
+
+    def test_reply_failing_twice_is_rejected(self):
+        backend = ScriptedBackend(OUT_OF_ROLE)
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertTrue(draft.is_rejected)
+        self.assertEqual(draft.text, "")
+
+    def test_flirty_persona_by_default(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(backend.last_system_prompt, SYSTEM_PROMPT)
+
+    def test_toned_down_persona_when_requested(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=True)
+
+        self.assertEqual(backend.last_system_prompt, TONED_DOWN_SYSTEM_PROMPT)
+
+    def test_model_output_is_tidied(self):
+        backend = ScriptedBackend(f"<think>hmm</think>{BOT}: **{GOOD}**")
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, GOOD)
+
+
+ALWAYS_CHEEKY = ReplyChances(cheeky=100)
+ALWAYS_JOKING = ReplyChances(joke=100)
+
+
+def reply_turn(history=HISTORY, is_toned_down=False, results=(), **options):
+    """The closing user turn the model gets for a reply."""
+    backend = ScriptedBackend(GOOD)
+    create_responder(results=results).reply(backend, history, BOT, is_toned_down=is_toned_down,
+                                            **options)
+    return backend.last_user_turn
+
+
+class CheekyTest(unittest.TestCase):
+    def test_bolder_remark_is_allowed_when_drawn(self):
+        self.assertIn(CHEEKY_HINT, reply_turn(chances=ALWAYS_CHEEKY))
+
+    def test_bolder_remark_is_not_allowed_when_not_drawn(self):
+        self.assertNotIn(CHEEKY_HINT, reply_turn())
+
+    def test_never_with_a_minor_in_the_conversation(self):
+        self.assertNotIn(CHEEKY_HINT, reply_turn(is_toned_down=True, chances=ALWAYS_CHEEKY))
+
+    def test_never_next_to_a_channel_topic_question(self):
+        self.assertNotIn(CHEEKY_HINT, reply_turn(chances=ALWAYS_CHEEKY, topic=ALWAYS_RELIGION))
+
+    def test_never_in_openers(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().opener(backend, HISTORY, BOT, target="ola")
+
+        self.assertNotIn(CHEEKY_HINT, backend.last_user_turn)
+
+
+class JokeTest(unittest.TestCase):
+    ASKS_FOR_JOKE = [("ala", "Sekretarko, opowiedz jakiś dowcip")]
+
+    def test_asked_for_a_joke_tells_one(self):
+        self.assertIn(JOKE_REQUEST, reply_turn(self.ASKS_FOR_JOKE))
+
+    def test_unasked_joke_when_drawn(self):
+        self.assertIn(JOKE_HINT, reply_turn(chances=ALWAYS_JOKING))
+
+    def test_no_unasked_joke_when_not_drawn(self):
+        self.assertNotIn(JOKE_HINT, reply_turn())
+
+    def test_clean_jokes_stay_with_a_minor_in_the_conversation(self):
+        self.assertIn(JOKE_HINT, reply_turn(is_toned_down=True, chances=ALWAYS_JOKING))
+
+
+class MatchResultTest(unittest.TestCase):
+    QUESTION = [("ala", "Sekretarka, jaki był wynik meczu Skry?")]
+    RESULTS = ["Jurajscy Rycerze rozbili rywali: Skra przegrała z Wartą 0:3.",
+               "Lech lepszy od Wisły: Lech pokonał Wisłę 3:1."]
+
+    def test_question_about_a_result_gets_the_latest_results(self):
+        turn = reply_turn(self.QUESTION, results=self.RESULTS)
+
+        self.assertIn(RESULTS_HINT.format(results="; ".join(self.RESULTS)), turn)
+
+    def test_without_results_the_model_is_told_it_knows_none(self):
+        self.assertIn(RESULTS_UNKNOWN, reply_turn(self.QUESTION))
+
+    def test_other_lines_get_no_results(self):
+        self.assertNotIn("wynik", reply_turn(results=self.RESULTS))
+
+
+class NewsTest(unittest.TestCase):
+    def test_offered_headline_is_passed_to_the_model(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder(headline=HEADLINE).reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertIn(NEWS_HINT.format(headline=HEADLINE), backend.last_user_turn)
+
+    def test_no_news_hint_without_a_headline(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertNotIn("aktualnej wiadomości", backend.last_user_turn)
+
+    def test_openers_never_carry_news(self):
+        backend = ScriptedBackend("Jak mija dzień?")
+
+        create_responder(headline=HEADLINE).opener(backend, HISTORY, BOT, target="ola")
+
+        self.assertNotIn(HEADLINE, backend.last_user_turn)
+
+
+ALWAYS_RELIGION = ChannelTopic("religia i wiara", chance=100)
+NEVER_RELIGION = ChannelTopic("religia i wiara", chance=0)
+
+
+class TopicTest(unittest.TestCase):
+    def test_drawn_topic_asks_a_question_about_it(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False, topic=ALWAYS_RELIGION)
+
+        self.assertTrue(backend.last_user_turn.endswith(
+            TOPIC_QUESTION.format(topic="religia i wiara")))
+
+    def test_topic_question_comes_without_a_headline(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder(headline=HEADLINE).reply(backend, HISTORY, BOT, is_toned_down=False,
+                                                  topic=ALWAYS_RELIGION)
+
+        self.assertNotIn(HEADLINE, backend.last_user_turn)
+
+    def test_undrawn_topic_leaves_the_usual_ending(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False, topic=NEVER_RELIGION)
+
+        self.assertTrue(backend.last_user_turn.endswith(STATEMENT_ENDING))
+
+    def test_drawn_topic_lifts_the_opener_ban_on_it(self):
+        backend = ScriptedBackend("Jak mija dzień?")
+
+        create_responder().opener(backend, HISTORY, BOT, target="ola", topic=ALWAYS_RELIGION)
+
+        self.assertIn(ENGAGE_TOPIC_NOTE.format(topic="religia i wiara"), backend.last_user_turn)
+
+
+MATCH = "Tauron Liga: Skra Bełchatów - Warta Zawiercie"
+
+
+class MatchReminderTest(unittest.TestCase):
+    def test_reply_asks_about_todays_match(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False, match=MATCH)
+
+        self.assertTrue(backend.last_user_turn.endswith(MATCH_REMINDER.format(match=MATCH)))
+
+    def test_match_reminder_takes_precedence_over_topic(self):
+        backend = ScriptedBackend(GOOD)
+
+        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False,
+                                 topic=ALWAYS_RELIGION, match=MATCH)
+
+        self.assertNotIn("religia", backend.last_user_turn)
+
+    def test_opener_asks_about_todays_match(self):
+        backend = ScriptedBackend("Jak mija dzień?")
+
+        create_responder().opener(backend, HISTORY, BOT, target="ola", match=MATCH)
+
+        self.assertIn(MATCH_REMINDER.format(match=MATCH), backend.last_user_turn)
+
+
+class EmptyResponseTest(unittest.TestCase):
+    def test_empty_response_is_asked_again(self):
+        backend = ScriptedBackend("", GOOD)
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, GOOD)
+        self.assertEqual(len(backend.requests), 2)
+
+    def test_gives_up_after_one_more_empty_response(self):
+        backend = ScriptedBackend("")
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, "")
+        self.assertFalse(draft.is_rejected)
+        self.assertEqual(len(backend.requests), 2)
+
+    def test_no_repeat_without_budget(self):
+        backend = ScriptedBackend("", GOOD)
+
+        draft = create_responder(call_limit=1).reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, "")
+        self.assertEqual(len(backend.requests), 1)
+
+
+class BudgetTest(unittest.TestCase):
+    def test_no_model_call_without_budget(self):
+        backend = ScriptedBackend(GOOD)
+        responder = create_responder(call_limit=1)
+        responder.reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        draft = responder.reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, "")
+        self.assertEqual(len(backend.requests), 1)
+        self.assertFalse(responder.has_budget())
+
+
+class FallbackTest(unittest.TestCase):
+    def test_avoids_recently_used_line(self):
+        history = [(BOT, line) for line in IN_CHARACTER_FALLBACKS[1:]]
+
+        line = create_responder().fallback_line(history, BOT)
+
+        self.assertEqual(line, IN_CHARACTER_FALLBACKS[0])
+
+
+class OpenerTest(unittest.TestCase):
+    def test_opener_uses_neutral_prompt_for_target(self):
+        backend = ScriptedBackend("Jak mija dzień?")
+
+        draft = create_responder().opener(backend, HISTORY, BOT, target="ola")
+
+        self.assertEqual(draft.text, "Jak mija dzień?")
+        self.assertIn("ZAKAZ FLIRTU", backend.last_system_prompt)
+        self.assertIn("ola", backend.last_system_prompt)
+
+
+if __name__ == "__main__":
+    unittest.main()

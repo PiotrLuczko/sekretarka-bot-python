@@ -1,0 +1,2 @@
+# Skopiuj do api_keys.conf (plik jest gitignored) i wpisz swój klucz.
+openrouter_api_key = "sk-or-..."

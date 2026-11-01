@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+api_keys.conf
+*.log
+logs/
+invited_channels.txt
+news_cache.json
+news_cache.json.tmp
