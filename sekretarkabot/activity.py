@@ -60,6 +60,13 @@ class ChannelActivity:
         with self.lock:
             return list(self.members.get(chan.lower(), {}).values())
 
+    def is_quiet(self, chan, for_seconds):
+        """True when nobody has spoken on chan in the last for_seconds."""
+        now = self.clock()
+        with self.lock:
+            spoke = self.last_spoke.get(chan.lower(), {})
+            return all(now - at > for_seconds for at in spoke.values())
+
     def recent_speakers(self, chan, within_seconds):
         """Members who spoke on chan in the last within_seconds, most recent first."""
         now = self.clock()

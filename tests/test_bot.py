@@ -5,7 +5,8 @@ import threading
 import unittest
 
 from sekretarkabot.ai import ANSWER_HINT, SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT
-from sekretarkabot.bot import REPLY_BURST_LIMIT, Bot, cheeky_chance_at, without_vocative
+from sekretarkabot.bot import (ENGAGE_QUIET_SECONDS, REPLY_BURST_LIMIT, Bot, cheeky_chance_at,
+                               without_vocative)
 from sekretarkabot.config import default_channel, default_ai_conf
 from sekretarkabot.invites import InvitedChannels
 from sekretarkabot.irc_client import WhoisResult
@@ -13,7 +14,7 @@ from sekretarkabot.safety import (ENDLESS_TASK_REPLY, IN_CHARACTER_FALLBACKS,
                                   REFUSAL_REPLY, SELFHARM_REPLY)
 from sekretarkabot.genders import Gender
 from sekretarkabot.storage import IN_MEMORY
-from tests.fakes import FixedFixtures, FixedNews, GatedBackend, ScriptedBackend
+from tests.fakes import FakeClock, FixedFixtures, FixedNews, GatedBackend, ScriptedBackend
 
 CHANNEL = "#test"
 BOT_NICK = "Sekretarka"
@@ -60,6 +61,7 @@ def create_bot(backend, ignore=(), max_replies_per_nick_per_hour=40, invited=Non
         fixtures=FixedFixtures(),
         stores=IN_MEMORY,
     )
+    bot.activity.clock = FakeClock()
     bot.sent = []
     bot.message_sent = threading.Event()
 
@@ -86,6 +88,12 @@ def _answer_whois(answer):
 
 
 def engage_and_wait(bot):
+    """Try an opener once the channel has been quiet long enough for one."""
+    bot.activity.clock.advance(ENGAGE_QUIET_SECONDS + 1)
+    return engage_now_and_wait(bot)
+
+
+def engage_now_and_wait(bot):
     bot._send_engage(bot.channels[CHANNEL], CHANNEL)
     return wait_until_idle(bot, CHANNEL)
 
@@ -627,6 +635,15 @@ class EngageTest(unittest.TestCase):
         bot.buffer_message(CHANNEL, BOT_NICK, "hejka")
 
         self.assertTrue(engage_and_wait(bot))
+
+        self.assertEqual(backend.requests, [])
+
+    def test_engage_skipped_while_a_conversation_is_going_on(self):
+        backend = ScriptedBackend(OPENER)
+        bot = create_bot(backend)
+        bot.on_message("ala", CHANNEL, "ktoś miał hak")
+
+        self.assertTrue(engage_now_and_wait(bot))
 
         self.assertEqual(backend.requests, [])
 

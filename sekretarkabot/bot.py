@@ -53,6 +53,9 @@ TICK_INTERVAL = 60              # seconds between engage checks
 MINUTE = 60
 HOUR = 3600
 TIMER_RESOLUTION = 5            # seconds
+# openers revive a quiet channel; one sent while people talk cuts in on them
+# (kato_starszy asked about cycling in the middle of a talk about a crowbar)
+ENGAGE_QUIET_SECONDS = 10 * 60
 MAX_WHOIS_PER_ENGAGE = 5        # candidates checked before giving up on an opener
 RECONNECT_DELAY = 140           # seconds; lets the server drop our old session first
 SERVICES_RE = re.compile(r"(nickserv|chanserv|memoserv|hostserv|botserv)", re.I)
@@ -628,6 +631,9 @@ class Bot:
         if self._spoke_last(conv):
             # nobody answered the previous message; don't talk to an empty room
             log.info("engage skipped on %s (no one spoke since our last message)", conv)
+            return
+        if not self.activity.is_quiet(conv, ENGAGE_QUIET_SECONDS):
+            log.info("engage skipped on %s (a conversation is going on)", conv)
             return
         backend = self._ready_backend(cfg, conv)
         if not backend:
