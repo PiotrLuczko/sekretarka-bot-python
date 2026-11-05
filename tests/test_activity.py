@@ -19,6 +19,18 @@ class ChannelActivityTest(unittest.TestCase):
 
         self.assertEqual(self.activity.recent_speakers(CHANNEL, HOUR), ["Ola", "Ala"])
 
+    def test_channel_is_quiet_once_nobody_spoke_for_a_while(self):
+        self.activity.spoke(CHANNEL, "Ala")
+
+        self.clock.advance(HOUR + 1)
+
+        self.assertTrue(self.activity.is_quiet(CHANNEL, HOUR))
+
+    def test_channel_is_not_quiet_right_after_someone_spoke(self):
+        self.activity.spoke(CHANNEL, "Ala")
+
+        self.assertFalse(self.activity.is_quiet(CHANNEL, HOUR))
+
     def test_speakers_outside_window_are_not_recent(self):
         self.activity.spoke(CHANNEL, "Ala")
 

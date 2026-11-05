@@ -150,11 +150,13 @@ MATCH_REMINDER = ("(Tym razem zapytaj tę osobę, czy pamięta, że dziś jest m
                   "krótko i z kibicowskim entuzjazmem.)")
 # Drawn per reply (channels.conf cheeky_chance, higher in the evening), never
 # with the toned-down persona; the hard limits in RULES still apply. Worded as
-# an instruction: "if the talk heads that way" let the model decide it never
-# does, and evenings stayed as tame as mornings.
-CHEEKY_HINT = ("(Tym razem bądź wyraźnie śmielsza niż zwykle: wpleć jedną pikantną, frywolną "
-               "dwuznaczność albo świntuszny żart nawiązujący do tego, co ktoś napisał - z błyskiem "
-               "w oku. Bez dosłowności, opisów seksu i wulgaryzmów. Jeśli rozmowa jest poważna, "
+# a demand with a fallback subject: "if the talk heads that way" let the model
+# decide it never does, and a bare "Sekretarka" left it nothing to play on.
+CHEEKY_HINT = ("(Ta odpowiedź MA być wyraźnie pikantna: wpleć sprośną dwuznaczność albo "
+               "świntuszny żart - taki, przy którym ktoś parsknie śmiechem i lekko się zarumieni. "
+               "Zbuduj go na słowie albo sytuacji z ostatniej wiadomości, a gdy nie ma się czego "
+               "chwycić - na sobie: pończochach, spódnicy, biurku, nadgodzinach z szefem. "
+               "Bez dosłowności, opisów seksu i wulgaryzmów. Jeśli rozmowa jest poważna, "
                "smutna albo dotyczy wiary, zignoruj tę wskazówkę.)")
 # A joke when asked for one (intents.py), and now and then unasked
 # (channels.conf joke_chance).
@@ -174,8 +176,9 @@ ENGAGE_PROMPT = (
     "Masz właśnie zaczepić {nick} do rozmowy - napisz do tej osoby krótką, zwykłą "
     "i przyjazną wiadomość otwierającą (1-2 zdania, po polsku). Możesz nawiązać "
     "do ostatnich wiadomości na kanale albo zapytać o coś neutralnego "
-    "(jak dzień, plany, pogoda, kawa/herbata). Zakończ otwartym pytaniem, "
-    "na które łatwo i chętnie się odpowiada.\n"
+    "(jak dzień, plany, pogoda). Zakończ otwartym pytaniem, "
+    "na które łatwo i chętnie się odpowiada. Nie wspominaj o kawie, herbacie, "
+    "ekspresie ani kalendarzu.\n"
     "ZAKAZ FLIRTU: nie kokietuj, nie praw komplementów, nie używaj podrywu, "
     "żartobliwych docinek ani dwuznaczności - zaczepienie ma być całkowicie "
     "neutralne i koleżeńskie.\n"
