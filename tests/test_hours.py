@@ -1,6 +1,7 @@
+import datetime
 import unittest
 
-from sekretarkabot.hours import is_within, parse_hours
+from sekretarkabot.hours import hour_at, is_within, parse_hours
 
 
 class ParseHoursTest(unittest.TestCase):
@@ -27,3 +28,15 @@ class IsWithinTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HourAtTest(unittest.TestCase):
+    def test_counts_on_the_polish_clock_whatever_the_host_zone(self):
+        evening_in_london = datetime.datetime(2026, 11, 4, 20, 30, tzinfo=datetime.timezone.utc)
+
+        self.assertEqual(hour_at(evening_in_london.timestamp()), 21)
+
+    def test_follows_summer_time(self):
+        summer_evening = datetime.datetime(2026, 7, 4, 19, 30, tzinfo=datetime.timezone.utc)
+
+        self.assertEqual(hour_at(summer_evening.timestamp()), 21)

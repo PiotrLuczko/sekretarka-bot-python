@@ -1,6 +1,34 @@
 import unittest
 
-from sekretarkabot.intents import asks_about_result, asks_about_schedule, asks_for_joke
+from sekretarkabot.intents import (asks_about_result, asks_about_schedule, asks_for_joke,
+                                   is_bare_reaction, speaks_of_the_bot)
+
+
+class BareReactionTest(unittest.TestCase):
+    def test_recognizes_laughter_emoticons_and_acknowledgements(self):
+        for text in ["hahaha", ":)", "xD", "ok", "aha", "hahah :D", "HEHE", "..."]:
+            with self.subTest(text=text):
+                self.assertTrue(is_bare_reaction(text))
+
+    def test_an_answer_is_no_reaction(self):
+        for text in ["tak", "nie", "kawę", "trąbka", "a u mnie pada deszcz", "haha, dobre to było"]:
+            with self.subTest(text=text):
+                self.assertFalse(is_bare_reaction(text))
+
+    def test_a_question_is_no_reaction(self):
+        self.assertFalse(is_bare_reaction("hahaha?"))
+
+
+class SpeaksOfTheBotTest(unittest.TestCase):
+    def test_recognizes_talk_about_the_bot(self):
+        for text in ["ten bot to dramat jest", "z tym botem się nie da gadać"]:
+            with self.subTest(text=text):
+                self.assertTrue(speaks_of_the_bot(text))
+
+    def test_ignores_other_lines(self):
+        for text in ["robot kuchenny mi się zepsuł", "jesteś botem?", "a u mnie pada deszcz"]:
+            with self.subTest(text=text):
+                self.assertFalse(speaks_of_the_bot(text))
 
 
 class ResultQuestionTest(unittest.TestCase):

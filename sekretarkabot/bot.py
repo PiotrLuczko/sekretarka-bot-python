@@ -10,10 +10,12 @@ from .config import (INVITED_CHANNELS_FILE, NEWS_CACHE_FILE, default_channel, de
                      load_ai_conf, load_api_keys, load_bot_conf, load_channel_config)
 from .fixtures import DEFAULT_SOURCES, Fixtures
 from .genders import Gender, GenderBook, declared_gender
+from .match_reminders import MatchReminders
 from .memory import ConversationMemory
 from .minors import KnownMinors
 from .follow_ups import FOLLOW_UP_WINDOW, OpenConversations, addressee_of
-from .hours import is_within
+from .hours import hour_at, is_within
+from .intents import is_bare_reaction, speaks_of_the_bot
 from .invites import InvitedChannels
 from .irc_client import (MAX_MESSAGE_BYTES, IRCClient, split_multiline,
                          strip_irc_codes)
@@ -35,7 +37,13 @@ transcript = logging.getLogger("sekretarkabot.transcript")
 REPLY_BURST_LIMIT = 4           # model answers to the same person in a conv...
 REPLY_BURST_WINDOW = 30         # ...within this many seconds
 CANNED_REPLY_GAP_SECONDS = 15   # min time between canned answers (refusals) to the same person
-CHAN_COOLDOWN_SECONDS = 180     # min time between unsolicited channel messages (butting in)
+# a name opening a reply, "Kato, " or "Pepsi - "; three letters at least, so
+# "No, " or "Ok, " are not taken for one
+VOCATIVE_RE = re.compile(r"^\s*(\w{3,})\s*(?:,|\s-)\s+")
+LINES_ANSWERED_LOGGED = 5      # of the lines a reply follows, how many the log quotes
+# min time between unsolicited channel messages (butting in): at 3 minutes the
+# bot butted in four times in 22 minutes on one evening
+CHAN_COOLDOWN_SECONDS = 15 * 60
 DEFAULT_CONTEXT_MSGS = 50       # overridden by ai.conf context_messages
 MAX_BUFFERED_CHARS = 450
 MAX_LINES = 4
@@ -83,6 +91,7 @@ class Bot:
             self.fixtures,
             self.genders,
         )
+        self.match_reminders = MatchReminders()
         self.replies_per_nick = SlidingWindowLimiter(
             self.ai_conf["max_replies_per_nick_per_hour"], HOUR)
 
@@ -364,13 +373,16 @@ class Bot:
             self._answer(conv, chan, cfg, nick, text)
             return
         self.buffer_message(conv, nick, text)
-        self._maybe_butt_in(conv, chan, cfg, nick)
+        self._maybe_butt_in(conv, chan, cfg, nick, text)
 
     def _continues_conversation(self, conv, nick, text):
         """A line meant for the bot without its name: the bot was just talking
         with nick, nobody else is talking on the channel, and the line is not
-        addressed to another member ("ola: ...")."""
+        addressed to another member ("ola: ...") nor a mere reaction or remark
+        about the bot (answering ":)" and "ten bot to dramat jest" read as pushy)."""
         if not self.conversations.is_talking_with(conv, nick):
+            return False
+        if is_bare_reaction(text) or speaks_of_the_bot(text):
             return False
         others = [speaker for speaker in self.activity.recent_speakers(conv, FOLLOW_UP_WINDOW)
                   if speaker.lower() != nick.lower()]
@@ -391,7 +403,7 @@ class Bot:
         log.info("reporting %d refused DM request(s) to %s", len(reports), nick)
         self.send_lines(nick, report_message(reports))
 
-    def _maybe_butt_in(self, conv, chan, cfg, nick):
+    def _maybe_butt_in(self, conv, chan, cfg, nick, text):
         if not cfg["engage"] or cfg["reply_chance"] <= 0:
             return
         with self.lock:
@@ -399,7 +411,8 @@ class Bot:
                 return
         if random.randint(0, 99) >= cfg["reply_chance"]:
             return
-        log.info("butting into conversation on %s (by %s)", chan, nick)
+        # the line was not meant for the bot, so the transcript does not show it
+        log.info("butting into conversation on %s after %s: %s", chan, nick, text)
         self._reply(conv, chan, cfg, addressed="")
 
     # ---------- messages addressed to the bot (nick mention or DM) ----------
@@ -466,8 +479,8 @@ class Bot:
         threading.Thread(
             target=self._run_ai_reply,
             args=(conv, target, backend, addressed, self._topic_of(cfg),
-                  self._match_to_remind(cfg, addressed),
-                  ReplyChances(cheeky_chance_at(cfg, time.localtime().tm_hour),
+                  self._draw_match_reminder(conv, cfg, addressed),
+                  ReplyChances(cheeky_chance_at(cfg, hour_at(time.time())),
                                cfg["joke_chance"])),
             daemon=True,
         ).start()
@@ -480,7 +493,7 @@ class Bot:
             return text
         others = {nick.lower() for nick, _ in unanswered_lines(history, self.irc.nick)}
         if others - {addressed.lower()}:
-            return f"{addressed}: {text}"
+            return f"{addressed}: {without_vocative(text, addressed)}"
         return text
 
     def _ready_backend(self, cfg, conv):
@@ -515,13 +528,19 @@ class Bot:
             return NO_TOPIC
         return ChannelTopic(cfg["topic"], cfg["topic_chance"])
 
-    def _match_to_remind(self, cfg, nick):
-        """Today's match to ask the channel's match buddy about, now and then; else ""."""
+    def _draw_match_reminder(self, conv, cfg, nick):
+        """Today's match to ask the channel's match buddy about, now and then,
+        counted as reminded of; else ""."""
         if not nick or nick.lower() != cfg["match_buddy"].lower():
             return ""
         if random.randint(0, 99) >= cfg["match_buddy_chance"]:
             return ""
-        return self.news.todays_match()
+        due = self.match_reminders.due_matches(conv, self.news.todays_matches())
+        if not due:
+            return ""
+        match = random.choice(due)
+        self.match_reminders.reminded_of(conv, match)
+        return match
 
     def _run_ai_reply(self, conv, target, backend, addressed, topic, match, chances):
         try:
@@ -539,6 +558,8 @@ class Bot:
             if not text:
                 log.info("empty AI response from %s for %s", backend.name, conv)
                 return
+            log.info("replying on %s to %s; asked: %s", conv,
+                     lines_answered(history, self.irc.nick), draft.hints or "-")
             # own replies go into the conversation memory too, so the model
             # sees the whole exchange and can carry the thread on consistently
             self.buffer_reply(conv, text, history)
@@ -591,7 +612,7 @@ class Bot:
 
     def engage_tick(self):
         now = time.time()
-        now_h = time.localtime(now).tm_hour
+        now_h = hour_at(now)
         for key, cfg in self.channel_configs():
             if not cfg["engage"]:
                 continue
@@ -628,13 +649,16 @@ class Bot:
                 return
             # cold openers are always neutral, with an explicit no-flirt rule;
             # a rejected one is simply not sent - nobody is waiting for it
-            draft = self.responder.opener(backend, self.get_context(conv), self.irc.nick, target,
+            history = self.get_context(conv)
+            draft = self.responder.opener(backend, history, self.irc.nick, target,
                                           topic=self._topic_of(cfg),
-                                          match=self._match_to_remind(cfg, target))
+                                          match=self._draw_match_reminder(conv, cfg, target))
             text = draft.text
             if not text:
                 log.info("no engage line from %s for %s", backend.name, conv)
                 return
+            log.info("engaging %s on %s after %s; asked: %s", target, conv,
+                     lines_answered(history, self.irc.nick), draft.hints or "-")
             self.buffer_message(conv, self.irc.nick, text)
             self.send_lines(cfg["name"], f"{target}: {text}")
             self._mark_replied(conv, "")
@@ -710,6 +734,24 @@ class Bot:
                 log.error("connection error: %s", e)
             log.info("reconnecting in %ds", RECONNECT_DELAY)
             time.sleep(RECONNECT_DELAY)
+
+
+def lines_answered(history, bot_nick):
+    """The last lines written since the bot spoke, "nick: text | nick: text",
+    or "(nothing new)"; a reply that butts in follows lines nobody sent to it,
+    so the transcript alone does not show what it reacted to."""
+    lines = unanswered_lines(history, bot_nick)[-LINES_ANSWERED_LOGGED:]
+    return " | ".join(f"{nick}: {text}" for nick, text in lines) or "(nothing new)"
+
+
+def without_vocative(text, nick):
+    """text without the "Kato, " it opens with when that names nick
+    (kato_starszy): after the "kato_starszy: " prefix it is said twice."""
+    found = VOCATIVE_RE.match(text)
+    if not found or not nick.lower().startswith(found.group(1).lower()):
+        return text
+    rest = text[found.end():]
+    return rest[:1].upper() + rest[1:]
 
 
 def cheeky_chance_at(cfg, hour):

@@ -1,6 +1,6 @@
 import unittest
 
-from sekretarkabot.ai import (ALL_PROMPTS, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
+from sekretarkabot.ai import (ALL_PROMPTS, ANSWER_HINT, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
                               GENDER_NOTE, PROPS_REST_NOTE,
                               QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
                               SCHEDULE_HINT, SCHEDULE_UNKNOWN,
@@ -110,11 +110,11 @@ ALWAYS_JOKING = ReplyChances(joke=100)
 
 
 def reply_turn(history=HISTORY, is_toned_down=False, results=(), matches=(), fixtures=None,
-               **options):
+               headline="", **options):
     """The closing user turn the model gets for a reply."""
     backend = ScriptedBackend(GOOD)
-    create_responder(results=results, matches=matches, fixtures=fixtures).reply(backend, history, BOT, is_toned_down=is_toned_down,
-                                            **options)
+    create_responder(results=results, matches=matches, fixtures=fixtures, headline=headline).reply(
+        backend, history, BOT, is_toned_down=is_toned_down, **options)
     return backend.last_user_turn
 
 
@@ -231,11 +231,12 @@ class OfficePropsTest(unittest.TestCase):
         history = [(BOT, line) for line in own_lines] + HISTORY
         return reply_turn(history)
 
-    def test_props_get_a_rest_after_coming_up_again_and_again(self):
-        self.assertIn(PROPS_REST_NOTE, self.turn_after(self.COFFEE, self.OTHER, self.COFFEE))
+    def test_props_get_a_rest_after_coming_up_in_a_recent_line(self):
+        self.assertIn(PROPS_REST_NOTE, self.turn_after(self.COFFEE, self.OTHER, self.OTHER))
 
-    def test_props_mentioned_now_and_then_are_fine(self):
-        self.assertNotIn(PROPS_REST_NOTE, self.turn_after(self.COFFEE, self.OTHER, self.OTHER))
+    def test_props_last_mentioned_before_the_recent_lines_are_fine(self):
+        self.assertNotIn(PROPS_REST_NOTE,
+                         self.turn_after(self.COFFEE, self.OTHER, self.OTHER, self.OTHER))
 
     def test_a_joke_is_not_coffee(self):
         joke = "Mam dla Ciebie kawał, kochanie."
@@ -307,7 +308,7 @@ class NewsTest(unittest.TestCase):
     def test_offered_headline_is_passed_to_the_model(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder(headline=HEADLINE).reply(backend, HISTORY, BOT, is_toned_down=False)
+        create_responder(headline=HEADLINE).reply(backend, REMARK, BOT, is_toned_down=False)
 
         self.assertIn(NEWS_HINT.format(headline=HEADLINE), backend.last_user_turn)
 
@@ -374,14 +375,14 @@ class MatchReminderTest(unittest.TestCase):
     def test_reply_asks_about_todays_match(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False, match=MATCH)
+        create_responder().reply(backend, REMARK, BOT, is_toned_down=False, match=MATCH)
 
         self.assertTrue(backend.last_user_turn.endswith(MATCH_REMINDER.format(match=MATCH)))
 
     def test_match_reminder_takes_precedence_over_topic(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder().reply(backend, HISTORY, BOT, is_toned_down=False,
+        create_responder().reply(backend, REMARK, BOT, is_toned_down=False,
                                  topic=ALWAYS_RELIGION, match=MATCH)
 
         self.assertNotIn("religia", backend.last_user_turn)
@@ -392,6 +393,39 @@ class MatchReminderTest(unittest.TestCase):
         create_responder().opener(backend, HISTORY, BOT, target="ola", match=MATCH)
 
         self.assertIn(MATCH_REMINDER.format(match=MATCH), backend.last_user_turn)
+
+
+# kato_starszy asks after PEPSISEXIBOMBA spoke, as on #religie where the
+# answer went to the wrong person
+QUESTION_AFTER_A_REMARK = [("PEPSISEXIBOMBA", "sekretarka rządzi"),
+                           ("kato_starszy", "Sekretarka: wolisz kawę?")]
+
+
+class AnswerTest(unittest.TestCase):
+    def test_question_is_answered_to_the_person_who_asked(self):
+        turn = reply_turn(QUESTION_AFTER_A_REMARK)
+
+        self.assertIn(ANSWER_HINT.format(nick="kato_starszy"), turn)
+
+    def test_question_gets_no_headline(self):
+        turn = reply_turn(QUESTION_AFTER_A_REMARK, headline=HEADLINE)
+
+        self.assertNotIn(HEADLINE, turn)
+
+    def test_question_gets_no_match_reminder(self):
+        turn = reply_turn(QUESTION_AFTER_A_REMARK, match=MATCH)
+
+        self.assertNotIn(MATCH, turn)
+
+    def test_question_keeps_the_drawn_ending(self):
+        turn = reply_turn(QUESTION_AFTER_A_REMARK)
+
+        self.assertTrue(turn.endswith(STATEMENT_ENDING))
+
+    def test_remark_is_not_treated_as_a_question(self):
+        turn = reply_turn(REMARK)
+
+        self.assertNotIn(ANSWER_HINT.format(nick="ala"), turn)
 
 
 class EmptyResponseTest(unittest.TestCase):

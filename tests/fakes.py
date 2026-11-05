@@ -98,9 +98,6 @@ class FixedNews:
     def headline_to_mention(self):
         return self.headline
 
-    def todays_match(self):
-        return self.matches[0] if self.matches else ""
-
     def todays_matches(self):
         return self.matches
 

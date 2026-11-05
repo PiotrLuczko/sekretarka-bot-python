@@ -4,8 +4,8 @@ import tempfile
 import threading
 import unittest
 
-from sekretarkabot.ai import SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT
-from sekretarkabot.bot import REPLY_BURST_LIMIT, Bot, cheeky_chance_at
+from sekretarkabot.ai import ANSWER_HINT, SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT
+from sekretarkabot.bot import REPLY_BURST_LIMIT, Bot, cheeky_chance_at, without_vocative
 from sekretarkabot.config import default_channel, default_ai_conf
 from sekretarkabot.invites import InvitedChannels
 from sekretarkabot.irc_client import WhoisResult
@@ -152,6 +152,14 @@ class AddressedMessageTest(unittest.TestCase):
 
         self.assertEqual(bot.sent, [(CHANNEL, f"ala: {GOOD}")])
 
+    def test_named_answer_does_not_name_its_person_twice(self):
+        bot = create_bot(ScriptedBackend("Kato, płaska setka to rozgrzewka."))
+        bot.on_message("ola", CHANNEL, "a ja dziś piekę ciasto")
+
+        self.assertTrue(mention_and_wait(bot, "kato_starszy", "jadę jutro setkę"))
+
+        self.assertEqual(bot.sent, [(CHANNEL, "kato_starszy: Płaska setka to rozgrzewka.")])
+
     def test_diminutive_of_nick_gets_an_answer(self):
         bot = create_bot(ScriptedBackend(GOOD))
         bot.message_sent.clear()
@@ -244,6 +252,24 @@ class FollowUpTest(unittest.TestCase):
         self.say(bot, "ala", "całkiem dobrze")
 
         self.assertEqual(len(backend.requests), 2)
+
+    def test_bare_reaction_is_not_answered(self):
+        backend = ScriptedBackend(GOOD, "Też tak myślę.")
+        bot = create_bot(backend)
+        self.talk_with_bot(bot)
+
+        self.say(bot, "ala", "hahaha")
+
+        self.assertEqual(len(backend.requests), 1)
+
+    def test_remark_about_the_bot_is_not_answered(self):
+        backend = ScriptedBackend(GOOD, "Też tak myślę.")
+        bot = create_bot(backend)
+        self.talk_with_bot(bot)
+
+        self.say(bot, "ala", "ten bot to dramat jest")
+
+        self.assertEqual(len(backend.requests), 1)
 
     def test_line_is_not_answered_while_others_talk(self):
         backend = ScriptedBackend(GOOD, "Też tak myślę.")
@@ -344,6 +370,15 @@ class MatchBuddyTest(unittest.TestCase):
 
         self.assertIn(MATCH, backend.last_user_turn)
 
+    def test_buddy_is_not_asked_about_the_match_twice_in_a_row(self):
+        backend = ScriptedBackend(GOOD, GOOD)
+        bot = self.create_bot_with_buddy(backend)
+        self.assertTrue(mention_and_wait(bot, "PepsiFan", "trąbka"))
+
+        self.assertTrue(mention_and_wait(bot, "PepsiFan", "hahaha"))
+
+        self.assertNotIn(MATCH, backend.last_user_turn)
+
     def test_others_are_not_asked_about_the_match(self):
         backend = ScriptedBackend(GOOD)
         bot = self.create_bot_with_buddy(backend)
@@ -426,6 +461,29 @@ class TranscriptTest(unittest.TestCase):
 
     def assertTranscript(self, logs, *lines):
         self.assertEqual(logs.output, [f"INFO:{TRANSCRIPT_LOGGER}:{line}" for line in lines])
+
+    def test_reply_log_says_what_it_reacted_to_and_what_was_asked(self):
+        bot = create_bot(ScriptedBackend(GOOD))
+        bot.on_message("ola", CHANNEL, "a ja dziś piekę ciasto")
+
+        with self.assertLogs("sekretarkabot", level="INFO") as logs:
+            self.assertTrue(mention_and_wait(bot, "ala", "co słychać?"))
+
+        reason = next(line for line in logs.output if "replying on" in line)
+        self.assertIn(f"ola: a ja dziś piekę ciasto | ala: {BOT_NICK}, co słychać?", reason)
+        self.assertIn(ANSWER_HINT.format(nick="ala"), reason)
+
+    def test_butting_in_log_quotes_the_line_it_follows(self):
+        bot = create_bot(ScriptedBackend(GOOD))
+        bot.channels[CHANNEL].update(engage=True, reply_chance=100)
+        bot.message_sent.clear()
+
+        with self.assertLogs("sekretarkabot", level="INFO") as logs:
+            bot.on_message("ola", CHANNEL, "a ja dziś piekę ciasto")
+            self.assertTrue(bot.message_sent.wait(ANSWER_TIMEOUT))
+
+        self.assertIn(f"INFO:sekretarkabot:butting into conversation on {CHANNEL} "
+                      "after ola: a ja dziś piekę ciasto", logs.output)
 
     def test_mention_and_answer_are_logged(self):
         bot = create_bot(ScriptedBackend(GOOD))
@@ -736,6 +794,20 @@ class InviteTest(unittest.TestCase):
 
         self.assertNotIn(INVITED, bot.channels)
         self.assertFalse(bot.invited.contains(INVITED))
+
+
+class WithoutVocativeTest(unittest.TestCase):
+    def test_drops_a_short_form_of_the_nick(self):
+        self.assertEqual(without_vocative("Pepsi - wyświetliłam się.", "PEPSISEXIBOMBA"),
+                         "Wyświetliłam się.")
+
+    def test_keeps_another_persons_name(self):
+        text = "Sin1, każdy dramat potrzebuje widowni."
+        self.assertEqual(without_vocative(text, "PEPSISEXIBOMBA"), text)
+
+    def test_keeps_an_opening_word_that_is_no_name(self):
+        text = "No, to się nazywa refleks."
+        self.assertEqual(without_vocative(text, "nowak"), text)
 
 
 if __name__ == "__main__":
