@@ -107,13 +107,9 @@ class News:
         return [item for item in items
                 if not item.published or now - item.published.timestamp() < MAX_HEADLINE_AGE]
 
-    def todays_match(self):
-        """A random match announced for today, e.g. "Tauron Liga: Skra - Warta", or ""."""
-        matches = self.todays_matches()
-        return random.choice(matches) if matches else ""
-
     def todays_matches(self):
-        """Every match announced for today, each once, at most MAX_TODAYS_MATCHES."""
+        """Every match announced for today, each once, at most MAX_TODAYS_MATCHES,
+        e.g. ["Tauron Liga: Skra - Warta"]."""
         today = datetime.datetime.fromtimestamp(self.clock()).date()
         matches = (match_in(item.title) for items in self._fresh_items() for item in items
                    if item.published and item.published.astimezone().date() == today)

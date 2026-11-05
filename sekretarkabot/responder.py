@@ -5,7 +5,7 @@ import logging
 import random
 import re
 
-from .ai import (CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
+from .ai import (ANSWER_HINT, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
                  JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, PROPS_REST_NOTE,
                  QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER, STATEMENT_ENDING,
                  SCHEDULE_HINT, SCHEDULE_UNKNOWN, SYSTEM_PROMPT,
@@ -21,12 +21,14 @@ log = logging.getLogger("sekretarkabot.responder")
 
 RECENT_OWN_REPLIES = 5  # how many of the bot's last lines a new one must not repeat
 EMPTY_RESPONSE_RETRIES = 1  # providers (OpenRouter especially) now and then answer with nothing
-QUESTION_CHANCE = 0.4       # share of replies asked to end with a question
-# The prompt asks for 1-2 sentences, but models write three or four (a median
-# of 227 characters on #religie), so longer replies are cut to this many.
+QUESTION_CHANCE = 0.25      # share of replies asked to end with a question
+# The prompt asks for one sentence, two at most, but models write three or
+# four (a median of 227 characters on #religie), so longer replies are cut.
 MAX_REPLY_SENTENCES = 2
 PROPS_WINDOW = 3            # the bot's last lines checked for its office props...
-PROPS_LIMIT = 2             # ...and how many of them may mention one before a rest
+# ...and how many of them may mention one before a rest: at 2 of 3, two in
+# five lines on #religie still brought up coffee
+PROPS_LIMIT = 1
 # matched against normalize_for_matching text; "kawał" (a joke) is not coffee
 PROPS_RE = re.compile(r"\b(kaw(a|y|e|ie|ka|ke|ki|ce|usi\w*|ow\w*)|espresso|ekspres\w*"
                       r"|herbat\w*|kalendarz\w*|filizan\w*|dlugopis\w*)\b")
@@ -45,6 +47,9 @@ class Draft:
     # True when the model kept breaking the rules even after a correction;
     # text is then empty and the caller decides whether to say something safe
     is_rejected: bool = False
+    # what the model was asked for beyond ROLE_REMINDER (news, a match, a
+    # bolder remark...), so the log can say why the bot wrote what it wrote
+    hints: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -75,6 +80,7 @@ class ReplyChances:
 
 
 NO_CHANCES = ReplyChances()
+NO_LINE = ("", "")  # (nick, text) when nobody has written since the bot last spoke
 
 
 class Responder:
@@ -100,17 +106,18 @@ class Responder:
         match: today's match to ask the person about, if any."""
         prompt = TONED_DOWN_SYSTEM_PROMPT if is_toned_down else SYSTEM_PROMPT
         unanswered = unanswered_lines(history, bot_nick)
-        line = unanswered[-1][1] if unanswered else ""
+        latest = unanswered[-1] if unanswered else NO_LINE
         instruction, ending = self._requested_instruction([text for _, text in unanswered]), Ending.FREE
         if not instruction:
             ending = self._ending_for(_own_lines(history, bot_nick))
             instruction, ending = self._reply_instruction(
-                topic, match, _drawn_extras(chances, is_toned_down), line, ending)
+                topic, match, _drawn_extras(chances, is_toned_down), latest, ending)
         if _leans_on_props(_own_lines(history, bot_nick)):
             instruction = f"{instruction} {PROPS_REST_NOTE}"
         instruction += self._gender_note(_other_nicks(history, bot_nick))
         messages = build_chat(prompt, history, bot_nick, closing_instruction=instruction)
-        return _held_to(self._generate_in_role(messages, backend, bot_nick, history), ending)
+        draft = _held_to(self._generate_in_role(messages, backend, bot_nick, history), ending)
+        return dataclasses.replace(draft, hints=_hints_in(instruction))
 
     def _ending_for(self, own_lines):
         # two questions in a row sound like an interrogation
@@ -123,7 +130,8 @@ class Responder:
         instruction = self._opener_instruction(topic, match) + self._gender_note([target])
         messages = build_chat(ENGAGE_PROMPT.format(nick=target), history, bot_nick,
                               closing_instruction=instruction)
-        return _held_to(self._generate_in_role(messages, backend, bot_nick, history), Ending.FREE)
+        draft = _held_to(self._generate_in_role(messages, backend, bot_nick, history), Ending.FREE)
+        return dataclasses.replace(draft, hints=_hints_in(instruction))
 
     def _gender_note(self, nicks):
         """" (Płeć rozmówców...)" for the people with a known gender, else ""."""
@@ -158,23 +166,25 @@ class Responder:
                                     matches="; ".join(matches))
         return f"{ROLE_REMINDER} {hint}"
 
-    def _reply_instruction(self, topic, match, extras, line, ending):
-        """The instruction and the ending it asks for."""
+    def _reply_instruction(self, topic, match, extras, latest, ending):
+        """The instruction and the ending it asks for; latest: the (nick, text) answered."""
+        asker, line = latest
+        # someone who asked the bot something wants an answer, not a match, the
+        # channel topic or the news ("potrafisz dowcipkować?" got a question about
+        # faith, "wolisz kawę?" a volleyball headline)
+        if _is_question(line):
+            return _with_ending([ROLE_REMINDER, ANSWER_HINT.format(nick=asker), *extras], ending), ending
         # a match reminder or topic question is the whole point of such a
         # line, so nothing else is asked for next to it
         if match:
             return f"{ROLE_REMINDER} {MATCH_REMINDER.format(match=match)}", Ending.FREE
-        # someone who asked the bot something wants an answer, not to be
-        # steered to the channel topic ("potrafisz dowcipkować?" got a question about faith)
-        if not _is_question(line) and topic.is_drawn():
+        if topic.is_drawn():
             return f"{ROLE_REMINDER} {TOPIC_QUESTION.format(topic=topic.text)}", Ending.FREE
         parts = [ROLE_REMINDER]
         headline = self.news.headline_to_mention()
         if headline:
             parts.append(NEWS_HINT.format(headline=headline))
-        parts.extend(extras)
-        parts.append(QUESTION_ENDING if ending is Ending.QUESTION else STATEMENT_ENDING)
-        return " ".join(parts), ending
+        return _with_ending(parts + extras, ending), ending
 
     @staticmethod
     def _opener_instruction(topic, match):
@@ -235,6 +245,15 @@ def _held_to(draft, ending):
     if ending is Ending.STATEMENT:
         text = without_closing_question(text)
     return dataclasses.replace(draft, text=first_sentences(text, MAX_REPLY_SENTENCES))
+
+
+def _hints_in(instruction):
+    return instruction.replace(ROLE_REMINDER, "").strip()
+
+
+def _with_ending(parts, ending):
+    ending_part = QUESTION_ENDING if ending is Ending.QUESTION else STATEMENT_ENDING
+    return " ".join([*parts, ending_part])
 
 
 def _is_question(line):

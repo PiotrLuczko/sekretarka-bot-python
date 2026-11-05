@@ -127,7 +127,7 @@ class MatchTest(unittest.TestCase):
         news = create_news(FeedSource(rss(MATCH_ANNOUNCEMENT, SPORT)))
         news.refresh()
 
-        self.assertEqual(news.todays_match(), MATCH)
+        self.assertEqual(news.todays_matches(), [MATCH])
 
     def test_todays_matches_lists_each_announced_match_once(self):
         other = "PlusLiga: Asseco Resovia - Jastrzębski Węgiel"
@@ -142,12 +142,6 @@ class MatchTest(unittest.TestCase):
         news.refresh()
 
         self.assertEqual(news.todays_matches(), [])
-
-    def test_yesterdays_announcement_is_not_todays_match(self):
-        news = create_news(FeedSource(rss(MATCH_ANNOUNCEMENT, published=NOON - datetime.timedelta(days=1))))
-        news.refresh()
-
-        self.assertEqual(news.todays_match(), "")
 
 
 class ResultTest(unittest.TestCase):
@@ -275,7 +269,7 @@ class CacheTest(unittest.TestCase):
 
         self.assertEqual(source_after_restart.requested, [])
         self.assertEqual(restarted.headline_to_mention(), MATCH_ANNOUNCEMENT)
-        self.assertEqual(restarted.todays_match(), MATCH)
+        self.assertEqual(restarted.todays_matches(), [MATCH])
 
     def test_restart_keeps_results(self):
         cache = temporary_cache(self)

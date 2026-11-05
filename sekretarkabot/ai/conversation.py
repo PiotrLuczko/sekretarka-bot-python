@@ -9,6 +9,9 @@ ASSISTANT = "assistant"
 _THINKING_RE = re.compile(r"<think>.*?(</think>|$)", re.DOTALL | re.IGNORECASE)
 _MARKDOWN_RE = re.compile(r"(\*\*|__|`{1,3}|^#{1,6}\s+|^\s*[-*]\s+)", re.MULTILINE)
 _WRAPPING_QUOTES = "\"„”“'«»"
+# Models join clauses with a typographic dash in nearly every line (85% on
+# #religie), which nobody types on IRC and which gives the bot away.
+_TYPOGRAPHIC_DASH_RE = re.compile(r"\s*[—–]\s*")
 # a sentence ends with . ! ? or … (maybe several, maybe closed by a quote or
 # bracket) followed by a space or the end of the text
 _SENTENCE_END_RE = re.compile(r"[.!?…]+[\"”»)]*(?=\s|$)")
@@ -51,9 +54,11 @@ def with_user_note(messages, note):
 
 def tidy_reply(text, bot_nick):
     """Clean model output into a plain IRC line: no thinking, no markdown, no
-    quotes around the whole reply, no "Sekretarka:" prefix copied from the transcript."""
+    quotes around the whole reply, no "Sekretarka:" prefix copied from the
+    transcript, and the hyphen people type instead of typographic dashes."""
     text = _THINKING_RE.sub("", text)
     text = _MARKDOWN_RE.sub("", text)
+    text = _TYPOGRAPHIC_DASH_RE.sub(" - ", text)
     text = strip_speaker_prefix(text.strip(), bot_nick)
     return _strip_wrapping_quotes(text)
 

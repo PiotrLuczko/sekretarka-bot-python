@@ -79,6 +79,14 @@ class TidyReplyTest(unittest.TestCase):
     def test_removes_quotes_around_whole_reply(self):
         self.assertEqual(tidy_reply("„Hej, skarbie!”", BOT), "Hej, skarbie!")
 
+    def test_typographic_dashes_become_the_hyphen_people_type(self):
+        self.assertEqual(tidy_reply("Kawa—owszem, a herbata – nigdy.", BOT),
+                         "Kawa - owszem, a herbata - nigdy.")
+
+    def test_keeps_hyphenated_words(self):
+        self.assertEqual(tidy_reply("Bielsko-Biała, biało-czerwoni.", BOT),
+                         "Bielsko-Biała, biało-czerwoni.")
+
     def test_keeps_roleplay_asterisks(self):
         self.assertEqual(tidy_reply("*poprawia okulary* No proszę.", BOT),
                          "*poprawia okulary* No proszę.")

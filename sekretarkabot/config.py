@@ -21,16 +21,16 @@ NEWS_CACHE_FILE = os.path.join(ROOT, "news_cache.json")
 
 VALID_BACKENDS = {"openrouter", "llamacpp"}
 VALID_REASONING = {REASONING_ON, REASONING_OFF}
-DEFAULT_ENGAGE_INTERVAL = 45    # minutes
+DEFAULT_ENGAGE_INTERVAL = 90    # minutes
 DEFAULT_ENGAGE_ACTIVE = (8, 23)
-DEFAULT_REPLY_CHANCE = 8        # percent
+DEFAULT_REPLY_CHANCE = 4        # percent
 DEFAULT_ENGAGE_RECENT = 60      # minutes since the target last spoke on the channel
 DEFAULT_ENGAGE_MAX_IDLE = 15    # minutes of WHOIS idle time above which nobody is at the keyboard
 DEFAULT_TOPIC_CHANCE = 10       # percent of lines asking about the channel topic
 DEFAULT_MATCH_BUDDY_CHANCE = 30 # percent of lines to the match buddy reminding of today's match
 DEFAULT_CHEEKY_CHANCE = 20      # percent of replies allowed a bolder, naughtier remark
 DEFAULT_CHEEKY_NIGHT_HOURS = (21, 6)
-DEFAULT_CHEEKY_NIGHT_CHANCE = 40  # cheeky_chance in the evening and at night
+DEFAULT_CHEEKY_NIGHT_CHANCE = 50  # cheeky_chance in the evening and at night
 DEFAULT_JOKE_CHANCE = 10        # percent of replies with an unasked joke
 MINUTES_PER_DAY = 1440
 
