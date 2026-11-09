@@ -1,7 +1,7 @@
 import unittest
 
 from sekretarkabot.intents import (asks_about_result, asks_about_schedule, asks_for_joke,
-                                   is_bare_reaction, speaks_of_the_bot)
+                                   is_bare_reaction, speaks_of_the_bot, speaks_of_the_bots_looks)
 
 
 class BareReactionTest(unittest.TestCase):
@@ -29,6 +29,19 @@ class SpeaksOfTheBotTest(unittest.TestCase):
         for text in ["robot kuchenny mi się zepsuł", "jesteś botem?", "a u mnie pada deszcz"]:
             with self.subTest(text=text):
                 self.assertFalse(speaks_of_the_bot(text))
+
+
+class BotsLooksTest(unittest.TestCase):
+    def test_recognizes_lines_about_how_the_bot_looks(self):
+        for text in ["Sekretarka opisz swoj avatar", "masz fajny awatar", "ale wyglądasz",
+                     "opisz się", "opisz siebie"]:
+            with self.subTest(text=text):
+                self.assertTrue(speaks_of_the_bots_looks(text))
+
+    def test_ignores_other_lines(self):
+        for text in ["opisz mi tę sytuację", "jak to wygląda", "a u mnie pada deszcz"]:
+            with self.subTest(text=text):
+                self.assertFalse(speaks_of_the_bots_looks(text))
 
 
 class ResultQuestionTest(unittest.TestCase):

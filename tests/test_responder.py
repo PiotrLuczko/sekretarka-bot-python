@@ -364,6 +364,11 @@ class TopicTest(unittest.TestCase):
 
         self.assertNotIn(TOPIC_QUESTION.format(topic="religia i wiara"), turn)
 
+    def test_a_line_about_the_bots_looks_is_not_steered_to_the_topic(self):
+        turn = reply_turn([("Merovingian", "Sekretarka opisz swoj avatar")], topic=ALWAYS_RELIGION)
+
+        self.assertNotIn(TOPIC_QUESTION.format(topic="religia i wiara"), turn)
+
     def test_topic_question_comes_without_a_headline(self):
         backend = ScriptedBackend(GOOD)
 

@@ -27,6 +27,9 @@ REACTION_WORD_RE = re.compile(r"a?(ha|he|hi)+h?|x+d+|lol+|ok(ej|ay)?|aha+|mhm+|h
 EMOTICON_RE = re.compile(r"[:;=8]-?[a-z()\[\]/\\|*3]+")
 # "ten bot to dramat jest": said about the bot to the others, not to it
 ABOUT_THE_BOT_RE = re.compile(r"\b(ten|ta|tego|tej|temu|tym|ze|z)\s+bot\w*")
+# "opisz swój avatar", "jak wyglądasz": no question mark needed, and a reply
+# about the bot's looks is no place for a question about the channel's topic
+BOTS_LOOKS_RE = re.compile(r"\b(a[vw]atar\w*|wygladasz|opisz\s+(sie|siebie|swoj\w*))\b")
 
 # "opowiedz dowcip", "znasz jakiś kawał?", "rzuć suchara", "rozśmiesz mnie";
 # "kawał" is spelled out, so "daj kawałek ciasta" is not a request for one
@@ -47,6 +50,11 @@ def is_bare_reaction(text):
 def speaks_of_the_bot(text):
     """True for a line about the bot in the third person ("ten bot...")."""
     return bool(ABOUT_THE_BOT_RE.search(normalize_for_matching(text)))
+
+
+def speaks_of_the_bots_looks(text):
+    """True for a line about how the bot looks ("opisz swój avatar")."""
+    return bool(BOTS_LOOKS_RE.search(normalize_for_matching(text)))
 
 
 def asks_about_result(text):

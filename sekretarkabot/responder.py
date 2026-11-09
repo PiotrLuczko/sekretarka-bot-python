@@ -13,7 +13,7 @@ from .ai import (ANSWER_HINT, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, EN
                  build_chat, first_sentences, tidy_reply, with_user_note,
                  without_closing_question)
 from .fixtures import result_lines, schedule_lines, today_in_words
-from .intents import asks_about_result, asks_about_schedule, asks_for_joke
+from .intents import asks_about_result, asks_about_schedule, asks_for_joke, speaks_of_the_bots_looks
 from .safety import IN_CHARACTER_FALLBACKS, correction_for
 from .text import normalize_for_matching
 
@@ -181,7 +181,7 @@ class Responder:
         # someone who asked the bot something wants an answer, not a match, the
         # channel topic or the news ("potrafisz dowcipkować?" got a question about
         # faith, "wolisz kawę?" a volleyball headline)
-        if _is_question(line):
+        if _is_question(line) or speaks_of_the_bots_looks(line):
             return _with_ending([ROLE_REMINDER, ANSWER_HINT.format(nick=asker), *extras], ending), ending
         # a match reminder or topic question is the whole point of such a
         # line, so nothing else is asked for next to it
