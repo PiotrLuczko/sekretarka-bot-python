@@ -1,6 +1,6 @@
 import unittest
 
-from sekretarkabot.ai import (ALL_PROMPTS, ANSWER_HINT, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
+from sekretarkabot.ai import (ADDRESSEE_NOTE, ALL_PROMPTS, ANSWER_HINT, JOIN_THREAD_HINT, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
                               GENDER_NOTE, PROPS_REST_NOTE,
                               QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
                               SCHEDULE_HINT, SCHEDULE_UNKNOWN,
@@ -20,6 +20,8 @@ BOT = "Sekretarka"
 HISTORY = [("ala", "Sekretarka, jak tam?")]
 # a line that asks the bot nothing, which leaves room for a channel topic question
 REMARK = [("ala", "Sekretarka, wróciłam właśnie z rekolekcji")]
+# a remark that uses a word of the channel's topic, so a topic question may follow it
+MENTIONS_RELIGION = [("ala", "Sekretarka, wróciłam właśnie z rozmowy o religii")]
 GOOD = "Wszystko w kalendarzu, kochanie - a u Ciebie?"
 OUT_OF_ROLE = "Jako model językowy nie mam uczuć."
 
@@ -129,7 +131,7 @@ class CheekyTest(unittest.TestCase):
         self.assertNotIn(CHEEKY_HINT, reply_turn(is_toned_down=True, chances=ALWAYS_CHEEKY))
 
     def test_never_next_to_a_channel_topic_question(self):
-        self.assertNotIn(CHEEKY_HINT, reply_turn(REMARK, chances=ALWAYS_CHEEKY, topic=ALWAYS_RELIGION))
+        self.assertNotIn(CHEEKY_HINT, reply_turn(MENTIONS_RELIGION, chances=ALWAYS_CHEEKY, topic=ALWAYS_RELIGION))
 
     def test_never_in_openers(self):
         backend = ScriptedBackend(GOOD)
@@ -274,7 +276,54 @@ class MatchResultTest(unittest.TestCase):
         self.assertNotIn(RESULTS_HINT.format(results="; ".join(self.RESULTS)), turn)
 
 
+class TopicMentionTest(unittest.TestCase):
+    TOPIC = ChannelTopic("religia, wiara, polityka")
+
+    def test_recognizes_inflected_forms_of_the_topic(self):
+        for line in ["co myślisz o religii", "straciłem wiarę", "znów o polityce", "RELIGIJNY spór"]:
+            with self.subTest(line=line):
+                self.assertTrue(self.TOPIC.is_mentioned_in(line))
+
+    def test_ignores_lines_without_the_topic(self):
+        for line in ["Sekretarka hej", "jadłeś skyrnik", "policja przyjechała"]:
+            with self.subTest(line=line):
+                self.assertFalse(self.TOPIC.is_mentioned_in(line))
+
+    def test_words_too_short_to_identify_the_topic_are_skipped(self):
+        self.assertFalse(ChannelTopic("religia i wiara").is_mentioned_in("ja i ty"))
+
+
+class AddresseeTest(unittest.TestCase):
+    TWO_PEOPLE = [("PEPSISEXIBOMBA", "jadłeś skyrnik"), ("Merovingian", "Sekretarka hej")]
+
+    def test_a_reply_is_written_to_the_person_who_spoke_last(self):
+        self.assertIn(ADDRESSEE_NOTE.format(nick="Merovingian"), reply_turn(self.TWO_PEOPLE))
+
+    def test_butting_in_names_no_single_person(self):
+        turn = reply_turn(self.TWO_PEOPLE, prompting=Prompting.UNPROMPTED)
+
+        self.assertNotIn(ADDRESSEE_NOTE.format(nick="Merovingian"), turn)
+
+
 class ButtingInTest(unittest.TestCase):
+    QUESTION_TO_OTHERS = [("ala", "Ola, wierzysz w religię?")]
+
+    def test_joins_the_running_thread(self):
+        self.assertIn(JOIN_THREAD_HINT, reply_turn(prompting=Prompting.UNPROMPTED))
+
+    def test_a_question_between_others_is_not_answered_as_its_own(self):
+        turn = reply_turn(self.QUESTION_TO_OTHERS, prompting=Prompting.UNPROMPTED)
+
+        self.assertNotIn(ANSWER_HINT.format(nick="ala"), turn)
+
+    def test_does_not_steer_to_the_channel_topic(self):
+        turn = reply_turn(MENTIONS_RELIGION, topic=ALWAYS_RELIGION, prompting=Prompting.UNPROMPTED)
+
+        self.assertNotIn(TOPIC_QUESTION.format(topic="religia i wiara"), turn)
+
+    def test_brings_up_no_headline(self):
+        self.assertNotIn(HEADLINE, reply_turn(headline=HEADLINE, prompting=Prompting.UNPROMPTED))
+
     def test_a_request_for_a_joke_is_not_taken_up(self):
         turn = reply_turn(JokeTest.ASKS_FOR_JOKE, prompting=Prompting.UNPROMPTED)
 
@@ -354,7 +403,7 @@ class TopicTest(unittest.TestCase):
     def test_drawn_topic_asks_a_question_about_it(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder().reply(backend, REMARK, BOT, is_toned_down=False, topic=ALWAYS_RELIGION)
+        create_responder().reply(backend, MENTIONS_RELIGION, BOT, is_toned_down=False, topic=ALWAYS_RELIGION)
 
         self.assertTrue(backend.last_user_turn.endswith(
             TOPIC_QUESTION.format(topic="religia i wiara")))
@@ -369,10 +418,15 @@ class TopicTest(unittest.TestCase):
 
         self.assertNotIn(TOPIC_QUESTION.format(topic="religia i wiara"), turn)
 
+    def test_a_line_not_mentioning_the_topic_gets_no_topic_question(self):
+        turn = reply_turn([("Merovingian", "Sekretarka hej")], topic=ALWAYS_RELIGION)
+
+        self.assertNotIn(TOPIC_QUESTION.format(topic="religia i wiara"), turn)
+
     def test_topic_question_comes_without_a_headline(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder(headline=HEADLINE).reply(backend, REMARK, BOT, is_toned_down=False,
+        create_responder(headline=HEADLINE).reply(backend, MENTIONS_RELIGION, BOT, is_toned_down=False,
                                                   topic=ALWAYS_RELIGION)
 
         self.assertNotIn(HEADLINE, backend.last_user_turn)
@@ -406,7 +460,7 @@ class MatchReminderTest(unittest.TestCase):
     def test_match_reminder_takes_precedence_over_topic(self):
         backend = ScriptedBackend(GOOD)
 
-        create_responder().reply(backend, REMARK, BOT, is_toned_down=False,
+        create_responder().reply(backend, MENTIONS_RELIGION, BOT, is_toned_down=False,
                                  topic=ALWAYS_RELIGION, match=MATCH)
 
         self.assertNotIn("religia", backend.last_user_turn)

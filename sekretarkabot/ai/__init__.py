@@ -3,7 +3,7 @@ from .conversation import (build_chat, first_sentences, tidy_reply, with_user_no
                            without_closing_question)
 from .llamacpp import LlamaCppBackend
 from .openrouter import OpenRouterBackend
-from .prompts import (ALL_PROMPTS, ANSWER_HINT, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, GENDER_NOTE,
+from .prompts import (ADDRESSEE_NOTE, ALL_PROMPTS, ANSWER_HINT, CHEEKY_HINT, JOIN_THREAD_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, GENDER_NOTE,
                       ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
                       PROPS_REST_NOTE, QUESTION_ENDING,
                       RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
@@ -19,6 +19,8 @@ __all__ = [
     "ROLE_REMINDER",
     "NEWS_HINT",
     "ANSWER_HINT",
+    "ADDRESSEE_NOTE",
+    "JOIN_THREAD_HINT",
     "PROPS_REST_NOTE",
     "GENDER_NOTE",
     "TOPIC_QUESTION",

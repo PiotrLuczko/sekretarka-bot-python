@@ -5,7 +5,7 @@ import logging
 import random
 import re
 
-from .ai import (ANSWER_HINT, CHEEKY_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
+from .ai import (ADDRESSEE_NOTE, ANSWER_HINT, CHEEKY_HINT, JOIN_THREAD_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
                  JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, PROPS_REST_NOTE,
                  QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER, STATEMENT_ENDING,
                  SCHEDULE_HINT, SCHEDULE_UNKNOWN, SYSTEM_PROMPT,
@@ -32,6 +32,12 @@ PROPS_LIMIT = 1
 # matched against normalize_for_matching text; "kawał" (a joke) is not coffee
 PROPS_RE = re.compile(r"\b(kaw(a|y|e|ie|ka|ke|ki|ce|usi\w*|ow\w*)|espresso|ekspres\w*"
                       r"|herbat\w*|kalendarz\w*|filizan\w*|dlugopis\w*)\b")
+
+
+# Polish inflects word endings: "polityka" is also "polityce" and "polityczny",
+# so a topic word is looked for without its last letters
+TOPIC_ENDING_LENGTH = 2
+MIN_TOPIC_STEM = 4          # shorter stems ("wia", "i") would match unrelated words
 
 
 class Ending(enum.Enum):
@@ -66,6 +72,15 @@ class ChannelTopic:
 
     def is_drawn(self):
         return bool(self.text) and random.randint(0, 99) < self.chance
+
+    def is_mentioned_in(self, line):
+        """True when line uses a word of the topic, in any of its Polish forms."""
+        normalized = normalize_for_matching(line)
+        return any(re.search(rf"\b{re.escape(stem)}", normalized) for stem in self._stems())
+
+    def _stems(self):
+        words = re.findall(r"\w+", normalize_for_matching(self.text))
+        return [_stem_of(word) for word in words if len(word) >= MIN_TOPIC_STEM]
 
 
 NO_TOPIC = ChannelTopic()
@@ -119,8 +134,14 @@ class Responder:
         instruction, ending = self._requested_instruction(requests), Ending.FREE
         if not instruction:
             ending = self._ending_for(_own_lines(history, bot_nick))
-            instruction, ending = self._reply_instruction(
-                topic, match, _drawn_extras(chances, is_toned_down), latest, ending)
+            extras = _drawn_extras(chances, is_toned_down)
+            if prompting is Prompting.UNPROMPTED:
+                instruction = _with_ending([ROLE_REMINDER, JOIN_THREAD_HINT, *extras], ending)
+            else:
+                instruction, ending = self._reply_instruction(topic, match, extras, latest, ending)
+        addressee, _ = latest
+        if prompting is Prompting.ADDRESSED and addressee:
+            instruction = f"{ADDRESSEE_NOTE.format(nick=addressee)} {instruction}"
         if _leans_on_props(_own_lines(history, bot_nick)):
             instruction = f"{instruction} {PROPS_REST_NOTE}"
         instruction += self._gender_note(_other_nicks(history, bot_nick))
@@ -187,7 +208,8 @@ class Responder:
         # line, so nothing else is asked for next to it
         if match:
             return f"{ROLE_REMINDER} {MATCH_REMINDER.format(match=match)}", Ending.FREE
-        if topic.is_drawn():
+        # "Sekretarka hej" got a question about faith out of nowhere
+        if topic.is_mentioned_in(line) and topic.is_drawn():
             return f"{ROLE_REMINDER} {TOPIC_QUESTION.format(topic=topic.text)}", Ending.FREE
         parts = [ROLE_REMINDER]
         headline = self.news.headline_to_mention()
@@ -263,6 +285,10 @@ def _hints_in(instruction):
 def _with_ending(parts, ending):
     ending_part = QUESTION_ENDING if ending is Ending.QUESTION else STATEMENT_ENDING
     return " ".join([*parts, ending_part])
+
+
+def _stem_of(word):
+    return word[:max(MIN_TOPIC_STEM, len(word) - TOPIC_ENDING_LENGTH)]
 
 
 def _is_question(line):

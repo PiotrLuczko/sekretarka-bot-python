@@ -127,7 +127,7 @@ Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
 
 ## Temat kanału (`topic` w `channels.conf`)
 
-Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo Święte` (i opcjonalnie `topic_chance`, default 10%). Wtedy w tylu procentach odpowiedzi i zaczepek na tym kanale bot kończy otwartym pytaniem o ten temat — ale nie w odpowiedzi na czyjeś pytanie, bo wtedy ma odpowiedzieć, a nie skręcać w temat kanału — z szacunkiem i ciekawością, bez żartów, flirtu i dwuznaczności (taka linia nie dostaje też nagłówka z aktualności). W zaczepkach temat kanału jest wyjątkiem od zakazu religii/polityki. Na priv i kanałach bez `topic` nic się nie zmienia.
+Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo Święte` (i opcjonalnie `topic_chance`, default 10%). Wtedy w tylu procentach zaczepek oraz odpowiedzi na wiadomości, które wspominają o tym temacie, bot kończy otwartym pytaniem o ten temat — ale nie w odpowiedzi na czyjeś pytanie, bo wtedy ma odpowiedzieć, a nie skręcać w temat kanału, ani przy wtrącaniu się, bo wtedy kontynuuje wątek rozmówców — z szacunkiem i ciekawością, bez żartów, flirtu i dwuznaczności (taka linia nie dostaje też nagłówka z aktualności). W zaczepkach temat kanału jest wyjątkiem od zakazu religii/polityki. Na priv i kanałach bez `topic` nic się nie zmienia.
 
 ## Aktualności — polityka i sport (`news.py`)
 

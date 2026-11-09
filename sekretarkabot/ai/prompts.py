@@ -116,6 +116,15 @@ NEWS_HINT = ("(Wtrąć przy okazji krótką, lekką wzmiankę o tej aktualnej wi
 ANSWER_HINT = ("(Odpowiadasz na pytanie od {nick} - zwróć się do tej osoby i najpierw odpowiedz "
                "wprost i konkretnie na to pytanie, dopiero potem ewentualnie żart; "
                "nie zmieniaj tematu.)")
+# Without it the model answered one person and asked another in the same line.
+ADDRESSEE_NOTE = ("(Piszesz teraz tylko do {nick}: odpowiedz na ostatnią wiadomość tej osoby, "
+                  "nie zwracaj się w tej odpowiedzi do nikogo innego i nie przypisuj jej "
+                  "słów innych osób.)")
+# Nobody spoke to the bot, so what it can add is a voice in the running thread.
+JOIN_THREAD_HINT = ("(Nikt nie pisał do Ciebie: wtrącasz się do rozmowy innych. Kontynuuj wątek, "
+                    "który właśnie prowadzą - dorzuć własny komentarz do tego, o czym mówią ostatnie "
+                    "wiadomości. Nie zmieniaj tematu, nie wracaj do starszych wątków, nie odpowiadaj "
+                    "na pytania, które zadali sobie nawzajem, i nie przypisuj słów jednej osoby innej.)")
 # Drawn per reply and per opener on channels with a topic (channels.conf):
 # replaces the usual ending, as a question is the whole point of it.
 TOPIC_QUESTION = ("(Tym razem zakończ otwartym pytaniem związanym z tematem tego kanału: {topic} - "
@@ -203,7 +212,7 @@ ENGAGE_PROMPT = (
 ENGAGE_INSTRUCTION = "Napisz teraz zaczepkę."
 
 ALL_PROMPTS = (SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT, ENGAGE_PROMPT, ROLE_REMINDER,
-               NEWS_HINT, ANSWER_HINT, PROPS_REST_NOTE, GENDER_NOTE, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT,
+               NEWS_HINT, ANSWER_HINT, ADDRESSEE_NOTE, JOIN_THREAD_HINT, PROPS_REST_NOTE, GENDER_NOTE, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT,
                RESULTS_HINT, RESULTS_UNKNOWN, SCHEDULE_HINT, SCHEDULE_UNKNOWN,
                JOKE_REQUEST, JOKE_HINT,
                QUESTION_ENDING, STATEMENT_ENDING)

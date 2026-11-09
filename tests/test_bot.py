@@ -328,7 +328,7 @@ class ChannelTopicTest(unittest.TestCase):
         bot = create_bot(backend)
         bot.channels[CHANNEL].update(topic="religia i wiara", topic_chance=100)
 
-        self.assertTrue(mention_and_wait(bot, "ala", "cześć!"))
+        self.assertTrue(mention_and_wait(bot, "ala", "wracam z rozmowy o religii"))
 
         self.assertIn("religia i wiara", backend.last_user_turn)
 
