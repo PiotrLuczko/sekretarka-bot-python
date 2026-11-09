@@ -11,7 +11,7 @@ import datetime
 
 from sekretarkabot.fixtures import LEAGUE_TIMEZONE, Fixture, Status
 from sekretarkabot.genders import Gender, GenderBook
-from sekretarkabot.responder import ChannelTopic, ReplyChances, Responder
+from sekretarkabot.responder import ChannelTopic, Prompting, ReplyChances, Responder
 from sekretarkabot.safety import (IN_CHARACTER_FALLBACKS, ReplyGuard,
                                   SlidingWindowLimiter)
 from tests.fakes import FixedFixtures, FixedNews, ScriptedBackend
@@ -267,6 +267,25 @@ class MatchResultTest(unittest.TestCase):
 
     def test_other_lines_get_no_results(self):
         self.assertNotIn("wynik", reply_turn(results=self.RESULTS))
+
+    def test_no_results_when_butting_in(self):
+        turn = reply_turn(self.QUESTION, results=self.RESULTS, prompting=Prompting.UNPROMPTED)
+
+        self.assertNotIn(RESULTS_HINT.format(results="; ".join(self.RESULTS)), turn)
+
+
+class ButtingInTest(unittest.TestCase):
+    def test_a_request_for_a_joke_is_not_taken_up(self):
+        turn = reply_turn(JokeTest.ASKS_FOR_JOKE, prompting=Prompting.UNPROMPTED)
+
+        self.assertNotIn(JOKE_REQUEST, turn)
+
+    def test_a_question_about_matches_is_not_taken_up(self):
+        asks_for_matches = [("ala", "jakie dziś mecze?")]
+
+        turn = reply_turn(asks_for_matches, matches=["Lech - Wisła"], prompting=Prompting.UNPROMPTED)
+
+        self.assertNotIn("Lech - Wisła", turn)
 
 
 def fixture(home, away, day, hour=18, status=Status.PLANNED, score=""):

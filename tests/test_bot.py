@@ -524,6 +524,29 @@ class TranscriptTest(unittest.TestCase):
         self.assertTranscript(logs, f"{BOT_NICK} -> {CHANNEL}: ala: {OPENER}")
 
 
+class RequestWhenButtingInTest(unittest.TestCase):
+    RESULT_QUESTION = "jaki był wynik meczu?"
+    RESULTS_REQUEST = "Ktoś pyta o wynik meczu"
+
+    def test_a_line_not_meant_for_the_bot_asks_it_for_nothing(self):
+        backend = ScriptedBackend(GOOD)
+        bot = create_bot(backend)
+        bot.channels[CHANNEL].update(engage=True, reply_chance=100)
+        bot.message_sent.clear()
+
+        bot.on_message("ola", CHANNEL, self.RESULT_QUESTION)
+
+        self.assertTrue(bot.message_sent.wait(ANSWER_TIMEOUT))
+        self.assertNotIn(self.RESULTS_REQUEST, backend.last_user_turn)
+
+    def test_a_mention_still_gets_the_request_answered(self):
+        backend = ScriptedBackend(GOOD)
+
+        self.assertTrue(mention_and_wait(create_bot(backend), "ola", self.RESULT_QUESTION))
+
+        self.assertIn(self.RESULTS_REQUEST, backend.last_user_turn)
+
+
 class ConnectTest(unittest.TestCase):
     def test_nickserv_password_comes_from_api_keys(self):
         bot = create_bot(ScriptedBackend(GOOD), api_keys={"nickserv_password": "z-api-keys"})

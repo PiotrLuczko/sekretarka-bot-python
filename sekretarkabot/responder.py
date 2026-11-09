@@ -41,6 +41,12 @@ class Ending(enum.Enum):
     FREE = "free"           # answers, reminders and topic questions decide for themselves
 
 
+class Prompting(enum.Enum):
+    """Whether someone spoke to the bot or it butts in on its own."""
+    ADDRESSED = "addressed"
+    UNPROMPTED = "unprompted"
+
+
 @dataclasses.dataclass(frozen=True)
 class Draft:
     text: str
@@ -101,13 +107,16 @@ class Responder:
         return self.call_budget.allows()
 
     def reply(self, backend, history, bot_nick, is_toned_down, topic=NO_TOPIC, match="",
-              chances=NO_CHANCES):
+              chances=NO_CHANCES, prompting=Prompting.ADDRESSED):
         """Answer the conversation; is_toned_down drops the flirty persona;
         match: today's match to ask the person about, if any."""
         prompt = TONED_DOWN_SYSTEM_PROMPT if is_toned_down else SYSTEM_PROMPT
         unanswered = unanswered_lines(history, bot_nick)
         latest = unanswered[-1] if unanswered else NO_LINE
-        instruction, ending = self._requested_instruction([text for _, text in unanswered]), Ending.FREE
+        # lines the people on the channel wrote to each other ask the bot for
+        # nothing: on 9.11 a pasted article got a list of match results in reply
+        requests = [text for _, text in unanswered] if prompting is Prompting.ADDRESSED else []
+        instruction, ending = self._requested_instruction(requests), Ending.FREE
         if not instruction:
             ending = self._ending_for(_own_lines(history, bot_nick))
             instruction, ending = self._reply_instruction(

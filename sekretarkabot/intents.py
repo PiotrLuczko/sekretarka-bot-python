@@ -4,9 +4,10 @@ import re
 from .text import normalize_for_matching
 
 # Patterns are matched against normalize_for_matching text (ASCII, lower case).
-# "jaki był wynik?", "kto wygrał?", "jak poszło Skrze?", "wygrała Legia?"
+# "jaki był wynik?", "kto wygrał?", "jak poszło Skrze?", "wygrała Legia?";
+# the noun's endings are spelled out, as "z ustaleń wynika, że..." is no question
 RESULT_QUESTION_RE = re.compile(
-    r"\b(wynik\w*|rezultat\w*|kto\s+(wygral|przegral|zwyciezyl|lepszy)\w*"
+    r"\b(wynik(i|u|ow|om|ach|ami|iem)?\b|rezultat\w*|kto\s+(wygral|przegral|zwyciezyl|lepszy)\w*"
     r"|jak\s+(poszlo|zagral\w*|sie\s+skonczyl\w*)|ile\s+(bylo|strzelil\w*)"
     r"|(wygral|przegral|zremisowal)\w*\s.*\?)")
 

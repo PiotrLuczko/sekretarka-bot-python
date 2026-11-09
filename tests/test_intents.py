@@ -34,12 +34,19 @@ class SpeaksOfTheBotTest(unittest.TestCase):
 class ResultQuestionTest(unittest.TestCase):
     def test_recognizes_questions_about_a_result(self):
         for text in ["A jaki był wynik tego meczu Sekretarka?", "kto wygrał wczoraj?",
-                     "Sekretarko, jak poszło Skrze?", "wygrała Legia?"]:
+                     "Sekretarko, jak poszło Skrze?", "wygrała Legia?",
+                     "znasz wyniki wczorajszych meczów?", "z jakim wynikiem skończyli?"]:
             with self.subTest(text=text):
                 self.assertTrue(asks_about_result(text))
 
     def test_ignores_other_lines(self):
         for text in ["jak się masz?", "idę na mecz", "Legia wygrała, super"]:
+            with self.subTest(text=text):
+                self.assertFalse(asks_about_result(text))
+
+    def test_the_verb_wynikac_is_no_question_about_a_result(self):
+        for text in ["Z ustaleń serwisu wynika, że prokuratura zarzuca jej czyn",
+                     "z tego wynikało coś innego", "co z tego wyniknie"]:
             with self.subTest(text=text):
                 self.assertFalse(asks_about_result(text))
 

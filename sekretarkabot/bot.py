@@ -21,7 +21,7 @@ from .irc_client import (MAX_MESSAGE_BYTES, IRCClient, split_multiline,
                          strip_irc_codes)
 from .mentions import MentionDetector
 from .news import News, NewsCache
-from .responder import NO_TOPIC, ChannelTopic, ReplyChances, Responder, unanswered_lines
+from .responder import NO_TOPIC, ChannelTopic, Prompting, ReplyChances, Responder, unanswered_lines
 from .reports import MisbehaviourReports, report_message
 from .safety import (SELFHARM_REPLY, ReplyGuard, SlidingWindowLimiter,
                      declares_minor_age, mentions_self_harm, offences_in,
@@ -550,7 +550,8 @@ class Bot:
             history = self.get_context(conv)
             draft = self.responder.reply(backend, history, self.irc.nick,
                                          is_toned_down=self.is_toned_down(conv), topic=topic,
-                                         match=match, chances=chances)
+                                         match=match, chances=chances,
+                                         prompting=Prompting.ADDRESSED if addressed else Prompting.UNPROMPTED)
             text = draft.text
             if not text and addressed:
                 # someone is waiting for an answer: silence reads as being
