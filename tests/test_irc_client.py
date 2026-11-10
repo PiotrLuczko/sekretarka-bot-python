@@ -2,7 +2,7 @@ import random
 import threading
 import unittest
 
-from sekretarkabot.irc_client import (IRCClient, WhoisResult, _chunk,
+from sekretarkabot.irc_client import (PINK, IRCClient, WhoisResult, _chunk,
                                       ctcp_to_text, strip_irc_codes)
 
 BOT = "Sekretarka"
@@ -88,6 +88,93 @@ def whois_with_replies(client, nick, *server_lines, timeout=WAIT):
         client._handle_line(line)
     asker.join(WAIT)
     return outcome
+
+
+class PinkMessagesTest(unittest.TestCase):
+    def test_privmsg_is_pink(self):
+        client = connected_client()
+
+        client.privmsg("#kanal", "cześć")
+
+        self.assertEqual(client.sock.lines, [f"PRIVMSG #kanal :{PINK}cześć"])
+
+    def test_notice_is_pink(self):
+        client = connected_client()
+
+        client.notice("ala", "pełno")
+
+        self.assertEqual(client.sock.lines, [f"NOTICE ala :{PINK}pełno"])
+
+    def test_every_chunk_of_a_long_message_is_pink(self):
+        client = connected_client()
+
+        client.privmsg("#kanal", "słowo " * 100)
+
+        self.assertGreater(len(client.sock.lines), 1)
+        self.assertTrue(all(f":{PINK}słowo" in line for line in client.sock.lines))
+
+    def test_leading_comma_and_digit_keep_the_text(self):
+        client = connected_client()
+
+        client.privmsg("#kanal", ",5 bramek")
+
+        self.assertEqual(strip_irc_codes(client.sock.lines[0].split(" :", 1)[1]), ",5 bramek")
+
+    def test_channel_in_no_colors_mode_gets_plain_text(self):
+        client = connected_client()
+        client._handle_line(f":srv 324 {BOT} #Religie +cnrt")
+
+        client.privmsg("#religie", "cześć")
+
+        self.assertEqual(client.sock.lines, ["PRIVMSG #religie :cześć"])
+
+    def test_colors_return_when_no_colors_mode_is_removed(self):
+        client = connected_client()
+        client._handle_line(f":srv 324 {BOT} #religie +cn")
+        client._handle_line(":Op!o@host MODE #religie -c+m")
+
+        client.privmsg("#religie", "cześć")
+
+        self.assertEqual(client.sock.lines, [f"PRIVMSG #religie :{PINK}cześć"])
+
+    def test_no_colors_mode_set_later_makes_text_plain(self):
+        client = connected_client()
+        client._handle_line(":Op!o@host MODE #religie +c")
+
+        client.privmsg("#religie", "cześć")
+
+        self.assertEqual(client.sock.lines, ["PRIVMSG #religie :cześć"])
+
+    def test_refusal_for_colors_makes_later_text_plain(self):
+        client = connected_client()
+        client._handle_line(f":srv 404 {BOT} #religie :You cannot use colors on this channel.")
+
+        client.privmsg("#religie", "cześć")
+
+        self.assertEqual(client.sock.lines, ["PRIVMSG #religie :cześć"])
+
+    def test_refusal_for_other_reasons_keeps_colors(self):
+        client = connected_client()
+        client._handle_line(f":srv 404 {BOT} #religie :Cannot send to channel (+m)")
+
+        client.privmsg("#religie", "cześć")
+
+        self.assertEqual(client.sock.lines, [f"PRIVMSG #religie :{PINK}cześć"])
+
+    def test_join_asks_for_channel_modes(self):
+        client = connected_client()
+
+        client.join("#religie")
+
+        self.assertEqual(client.sock.lines, ["JOIN #religie", "MODE #religie"])
+
+    def test_nickserv_identify_stays_plain(self):
+        client = IRCClient("irc.example", 6697, BOT, nickserv_password="tajne")
+        client.sock = RecordingSocket()
+
+        client._handle_line(f":irc.example 001 {BOT} :Welcome")
+
+        self.assertIn("PRIVMSG NickServ :IDENTIFY tajne", client.sock.lines)
 
 
 class WhoisTest(unittest.TestCase):

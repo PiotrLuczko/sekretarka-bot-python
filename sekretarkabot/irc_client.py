@@ -16,15 +16,27 @@ DEAD_AFTER = 240         # no traffic for this long -> declare connection dead
 # command, so the payload is capped in bytes (Polish letters take 2 in UTF-8).
 MAX_MESSAGE_BYTES = 400
 CTCP_DELIMITER = "\x01"
+# Every message the bot sends is pink (mIRC colour 13). The few bytes of the
+# colour code fit in the margin MAX_MESSAGE_BYTES leaves below the 512 limit.
+PINK = "\x0313"
+# An empty bold toggle ends the colour code, so a message starting with a comma
+# and a digit is not read as a background colour.
+COLOR_CODE_END = "\x02\x02"
 WHOIS_TIMEOUT = 5        # seconds to wait for the end of a WHOIS reply
 RPL_AWAY = "301"
 RPL_WHOISIDLE = "317"
 RPL_ENDOFWHOIS = "318"
 ERR_NOSUCHNICK = "401"
 RPL_NAMREPLY = "353"
+RPL_CHANNELMODEIS = "324"
+ERR_CANNOTSENDTOCHAN = "404"
+ERR_NOCOLORSONCHAN = "408"
+# Channel mode +c makes the server reject (not strip) coloured messages
+NO_COLORS_MODE = "c"
 # JOIN refused: no such channel, too many channels, full, invite-only, banned, wrong key
 JOIN_ERRORS = {"403", "405", "471", "473", "474", "475"}
-NAMES_PREFIXES = "~&@%+"  # channel status prefixes in front of nicks
+NAMES_PREFIXES = "~&@%+"
+CHANNEL_TYPES = ("#", "&")  # channel status prefixes in front of nicks
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,6 +76,7 @@ class IRCClient:
         self.sock = None
         self.send_lock = threading.Lock()
         self.channels = set()
+        self.colorless_channels = set()  # lower-case names of channels in mode +c
         self.on_message = None   # callback(nick, chan, text)
         self.on_ready = None     # callback() after welcome
         self.on_join = None      # callback(nick, chan)
@@ -83,6 +96,7 @@ class IRCClient:
     def connect(self):
         self.reconnect_requested = False
         self.registered = False
+        self.colorless_channels.clear()
         self.nick = self.config_nick
         raw = socket.create_connection((self.server, self.port), timeout=30)
         raw.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
@@ -117,12 +131,19 @@ class IRCClient:
         self._raw(line)
 
     def privmsg(self, target, text):
-        for chunk in _chunk(text, MAX_MESSAGE_BYTES):
-            self._raw(f"PRIVMSG {target} :{chunk}")
+        self._send_colored("PRIVMSG", target, text)
 
     def notice(self, target, text):
+        self._send_colored("NOTICE", target, text)
+
+    def _send_colored(self, command, target, text):
         for chunk in _chunk(text, MAX_MESSAGE_BYTES):
-            self._raw(f"NOTICE {target} :{chunk}")
+            self._raw(f"{command} {target} :{self._colored_for(target, chunk)}")
+
+    def _colored_for(self, target, text):
+        if target.lower() in self.colorless_channels:
+            return text
+        return colored_pink(text)
 
     def whois(self, nick, timeout=WHOIS_TIMEOUT):
         """Ask the server about nick and wait for the answer.
@@ -148,6 +169,8 @@ class IRCClient:
 
     def join(self, channel):
         self._raw(f"JOIN {channel}")
+        # the answer (RPL_CHANNELMODEIS) tells whether colours are allowed there
+        self._raw(f"MODE {channel}")
         self.channels.add(channel)
 
     def run_forever(self):
@@ -236,7 +259,8 @@ class IRCClient:
                 return
             # welcome
             if self.nickserv_password and self.nickserv_password != "YOUR_NICKSERV_PASSWORD_HERE":
-                self.privmsg("NickServ", f"IDENTIFY {self.nickserv_password}")
+                # plain, not via privmsg: NickServ would not parse a coloured command
+                self._raw(f"PRIVMSG NickServ :IDENTIFY {self.nickserv_password}")
             self.registered = True
             self._dispatch(self.on_ready)
         elif cmd == "PRIVMSG":
@@ -297,6 +321,15 @@ class IRCClient:
             self._handle_whois_reply(cmd, parts[2] if len(parts) > 2 else "")
         elif cmd == RPL_NAMREPLY:
             self._handle_names_reply(parts[2] if len(parts) > 2 else "")
+        elif cmd == RPL_CHANNELMODEIS:
+            fields = parts[2].split(" ") if len(parts) > 2 else []
+            if len(fields) >= 2:
+                self._apply_channel_modes(fields[0], fields[1])
+        elif cmd == "MODE":
+            if len(parts) >= 3 and parts[1].startswith(CHANNEL_TYPES):
+                self._apply_channel_modes(parts[1], parts[2].split(" ", 1)[0].lstrip(":"))
+        elif cmd in (ERR_CANNOTSENDTOCHAN, ERR_NOCOLORSONCHAN):
+            self._handle_message_refused(cmd, parts[2] if len(parts) > 2 else "")
         elif cmd == "433":
             # nick in use
             self.nick = self.nick + "_"
@@ -327,6 +360,29 @@ class IRCClient:
             pending.finished.set()
         elif cmd == RPL_ENDOFWHOIS:
             pending.finished.set()
+
+    def _apply_channel_modes(self, chan, modes):
+        """modes: a mode change such as "+cn-t" (a 324 reply is all "+")."""
+        is_adding = True
+        for mode in modes:
+            if mode in "+-":
+                is_adding = mode == "+"
+            elif mode == NO_COLORS_MODE:
+                self._set_colors_allowed(chan, not is_adding)
+
+    def _set_colors_allowed(self, chan, is_allowed):
+        if is_allowed:
+            self.colorless_channels.discard(chan.lower())
+        else:
+            self.colorless_channels.add(chan.lower())
+        log.info("colours %s on %s", "allowed" if is_allowed else "blocked", chan)
+
+    def _handle_message_refused(self, cmd, params):
+        """params: "#chan :reason"; logged so a silent bot is never a mystery."""
+        chan, _, reason = params.partition(" :")
+        log.warning("message to %s refused by the server: %s", chan, reason or cmd)
+        if cmd == ERR_NOCOLORSONCHAN or "colo" in reason.lower():
+            self._set_colors_allowed(chan, False)
 
     def _handle_names_reply(self, params):
         """params: "= #chan :@Ala +Ola Ela"."""
@@ -365,6 +421,12 @@ def ctcp_to_text(message):
     if command.upper() == "ACTION" and argument.strip():
         return f"* {argument.strip()}"
     return ""
+
+
+def colored_pink(text):
+    if text.startswith(","):
+        return PINK + COLOR_CODE_END + text
+    return PINK + text
 
 
 def _chunk(text, max_bytes):
