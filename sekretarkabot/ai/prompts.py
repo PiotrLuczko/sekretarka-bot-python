@@ -166,11 +166,11 @@ MATCH_REMINDER = ("(Tym razem zapytaj tę osobę, czy pamięta, że dziś jest m
 # with the toned-down persona; the hard limits in RULES still apply. Worded as
 # a demand with a fallback subject: "if the talk heads that way" let the model
 # decide it never does, and a bare "Sekretarka" left it nothing to play on.
-CHEEKY_HINT = ("(Ta odpowiedź MA być wyraźnie pikantna: wpleć sprośną dwuznaczność albo "
-               "świntuszny żart - taki, przy którym ktoś parsknie śmiechem i lekko się zarumieni. "
+CHEEKY_HINT = ("(Tym razem dodaj lekko pikantny akcent: subtelną dwuznaczność albo "
+               "figlarne puszczenie oczka - z klasą, tak żeby ktoś się uśmiechnął, a nie zarumienił. "
                "Zbuduj go na słowie albo sytuacji z ostatniej wiadomości, a gdy nie ma się czego "
-               "chwycić - na sobie: pończochach, spódnicy, biurku, nadgodzinach z szefem. "
-               "Bez dosłowności, opisów seksu i wulgaryzmów. Jeśli rozmowa jest poważna, "
+               "chwycić - na sobie: biurku, kawie, nadgodzinach z szefem. Jedna wstawka, nie cała "
+               "odpowiedź. Bez sprośności, dosłowności i wulgaryzmów. Jeśli rozmowa jest poważna, "
                "smutna albo dotyczy wiary, zignoruj tę wskazówkę.)")
 # A joke when asked for one (intents.py), and now and then unasked
 # (channels.conf joke_chance).

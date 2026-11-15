@@ -28,9 +28,9 @@ DEFAULT_ENGAGE_RECENT = 60      # minutes since the target last spoke on the cha
 DEFAULT_ENGAGE_MAX_IDLE = 15    # minutes of WHOIS idle time above which nobody is at the keyboard
 DEFAULT_TOPIC_CHANCE = 10       # percent of lines asking about the channel topic
 DEFAULT_MATCH_BUDDY_CHANCE = 30 # percent of lines to the match buddy reminding of today's match
-DEFAULT_CHEEKY_CHANCE = 20      # percent of replies allowed a bolder, naughtier remark
+DEFAULT_CHEEKY_CHANCE = 10      # percent of replies allowed a bolder, naughtier remark
 DEFAULT_CHEEKY_NIGHT_HOURS = (21, 6)
-DEFAULT_CHEEKY_NIGHT_CHANCE = 50  # cheeky_chance in the evening and at night
+DEFAULT_CHEEKY_NIGHT_CHANCE = 25  # cheeky_chance in the evening and at night
 DEFAULT_JOKE_CHANCE = 10        # percent of replies with an unasked joke
 MINUTES_PER_DAY = 1440
 
