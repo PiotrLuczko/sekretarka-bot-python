@@ -4,7 +4,7 @@ from sekretarkabot.ai import (ADDRESSEE_NOTE, ALL_PROMPTS, ANSWER_HINT, JOIN_THR
                               GENDER_NOTE, PROPS_REST_NOTE,
                               QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
                               SCHEDULE_HINT, SCHEDULE_UNKNOWN,
-                              STATEMENT_ENDING,
+                              STATEMENT_ENDING, UNRAISED_TOPIC_CORRECTION,
                               SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT,
                               TOPIC_QUESTION)
 import datetime
@@ -603,6 +603,58 @@ class GenderTest(unittest.TestCase):
         create_responder(genders=book_with(ola=Gender.FEMALE)).opener(backend, HISTORY, BOT, target="ola")
 
         self.assertIn(GENDER_NOTE.format(people="ola - kobieta"), backend.last_user_turn)
+
+
+POLITICAL_REPLY = "A tymczasem Mentzen wrzuca zdjęcie z politykami PSL-u."
+POLITICAL_TALK = [("rupert__", "Trump grozi wycofaniem wojsk"), ("ala", "Sekretarka, i co ty na to")]
+POLITICAL_HEADLINE = "Tusk zapowiada rekonstrukcję rządu"
+
+
+class UnraisedTopicTest(unittest.TestCase):
+    def test_reply_bringing_up_politics_nobody_raised_is_asked_for_again(self):
+        backend = ScriptedBackend(POLITICAL_REPLY, GOOD)
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, GOOD)
+        self.assertIn(UNRAISED_TOPIC_CORRECTION, backend.last_user_turn)
+
+    def test_reply_sticking_to_unraised_politics_is_rejected(self):
+        backend = ScriptedBackend(POLITICAL_REPLY)
+
+        draft = create_responder().reply(backend, HISTORY, BOT, is_toned_down=False)
+
+        self.assertTrue(draft.is_rejected)
+        self.assertEqual(len(backend.requests), 2)
+
+    def test_reply_may_follow_others_into_politics(self):
+        backend = ScriptedBackend(POLITICAL_REPLY)
+
+        draft = create_responder().reply(backend, POLITICAL_TALK, BOT, is_toned_down=False)
+
+        self.assertEqual(draft.text, POLITICAL_REPLY)
+        self.assertEqual(len(backend.requests), 1)
+
+    def test_political_headline_is_not_offered_to_a_conversation_without_politics(self):
+        self.assertNotIn(POLITICAL_HEADLINE, reply_turn(REMARK, headline=POLITICAL_HEADLINE))
+
+    def test_political_headline_is_offered_to_a_conversation_about_politics(self):
+        self.assertIn(POLITICAL_HEADLINE, reply_turn(POLITICAL_TALK, headline=POLITICAL_HEADLINE))
+
+    def test_opener_may_follow_a_conversation_about_politics(self):
+        opener = "Co sądzisz o tym, co Trump mówi o wojskach?"
+
+        draft = create_responder().opener(ScriptedBackend(opener), POLITICAL_TALK, BOT, target="ola")
+
+        self.assertEqual(draft.text, opener)
+
+    def test_opener_never_brings_up_a_tragedy(self):
+        talk = [("rupert__", "zginął w wypadku na A4")]
+
+        draft = create_responder().opener(ScriptedBackend("Słyszałaś o tym wypadku na A4?"), talk, BOT,
+                                          target="ola")
+
+        self.assertTrue(draft.is_rejected)
 
 
 class OpenerTest(unittest.TestCase):

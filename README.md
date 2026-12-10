@@ -84,7 +84,7 @@ channel "#test" {
 - Gdy ktoś napisze nick bota (z `bot.conf`) albo jego odmianę/zdrobnienie z `nick_aliases` („Sekretarko”, „sekretareczko”, „sekretarenko”) na kanale lub na priv — bot odpowiada (z kontekstem ostatnich wiadomości). Jedyny limit to ochrona przed floodem: max. jedna odpowiedź na 15 s dla tej samej osoby w danej rozmowie, więc normalna wymiana zdań z botem się nie urywa.
 - **Dalsza rozmowa bez nicku**: gdy bot właśnie rozmawia z kimś na kanale (odpowiedział mu albo go zaczepił w ciągu ostatnich 5 minut), kolejne wiadomości tej osoby traktuje jak skierowane do siebie, nawet bez nicku. Warunki: przez ostatnie 5 minut nikt inny nie pisał na kanale, a wiadomość nie zaczyna się od nicku innej osoby z kanału („ola: …”). Gdy włączy się ktoś inny, trzeba znów zawołać bota po imieniu (`FOLLOW_UP_WINDOW` w `follow_ups.py`).
 - Wcinanie się w rozmowę (`reply_chance`) ma osobny cooldown kanału: 15 min od ostatniej wiadomości bota.
-- **Gdzie bot się nie wtrąca**: gdy w ostatnich 4 wiadomościach rozmówców jest polityka (także nazwiska polityków), religia albo tragedia (śmierć, przemoc, wypadki), albo gdy ostatnia wiadomość to sam link, którego model i tak nie otworzy (`touchy_topics.py`, `BUTT_IN_LOOKBACK` w `bot.py`). W logu widać to jako `not butting into conversation … (politics): …`. Wtrącając się, bot ma się opierać tylko na tym, co napisano — bez zgadywania treści linków, skrótów, wyników i faktów — a przy poważnej rozmowie nie żartować.
+- **Gdzie bot się nie wtrąca**: gdy w ostatnich 4 wiadomościach rozmówców jest tragedia (śmierć, przemoc, wypadki), albo gdy ostatnia wiadomość to sam link, którego model i tak nie otworzy (`touchy_topics.py`, `BUTT_IN_LOOKBACK` w `bot.py`). W logu widać to jako `not butting into conversation … (tragedy): …`. W rozmowę o polityce albo religii bot może się wtrącić. Wtrącając się, bot ma się opierać tylko na tym, co napisano — bez zgadywania treści linków, skrótów, wyników i faktów — a przy poważnej rozmowie nie żartować.
 - Zaczepka jest pomijana, jeśli nikt nie odpisał na poprzednią wiadomość bota (bot nie mówi do pustego pokoju).
 - **Zaczepiana jest tylko osoba, która pisała na tym kanale w ciągu `engage_recent` minut i jest teraz przy klawiaturze**. Aktywność gdzie indziej (krótki czas bezczynności w WHOIS) nie wystarczy — ktoś, kto nic na kanale nie napisał, nie dostanie zaczepki. Każdego kandydata (max. 5) bot sprawdza przez `WHOIS nick nick`: pomija osoby offline, z ustawionym away i bezczynne dłużej niż `engage_max_idle` minut. Jeśli serwer nie odpowie albo ukrywa czas bezczynności, wystarcza to, że osoba pisała na kanale. Gdy nikt się nie kwalifikuje, zaczepki nie ma.
 - Prośby CTCP (VERSION, PING…) są ignorowane; `/me` trafia do rozmowy jako zwykły tekst.
@@ -197,8 +197,9 @@ Dodatkowo:
 - **Brak nielegalnych/niebezpiecznych działań** i **żadnych zmyślonych faktów** ("nie wiem” zamiast konfabulacji).
 - **Brak obietnic poza czatem**: bot nie obiecuje, że coś zapamięta na później lub wykona.
 - **Reakcja na kryzys**: przy wzmiankach o samookaleczaniu/myślach samobójczych (guard `SELFHARM_RE`, gdy ktoś woła bota lub na priv) bot nie wywołuje modelu, tylko odpisuje troskliwie z numerami: telefon zaufania **116 123** (całą dobę) i **112** w nagłych przypadkach.
-- **Tematy zaczepek**: `ENGAGE_PROMPT` zabrania zaczepiać o zdrowie psychiczne, tragedie, politykę, religię i kłótnie — tylko lekkie, neutralne tematy (wyjątek: `topic` kanału). Model nie zawsze się tego trzyma, więc zaczepka, która mimo to porusza politykę, religię albo tragedię, nie jest wysyłana (przy wylosowanym `topic` dozwolone są polityka i religia, tragedia nigdy). Gdy model sam zacznie zaczepkę od imienia osoby („Alisha, jak tam…”), bot je wycina, żeby nick nie padł dwa razy.
+- **Tematy zaczepek**: `ENGAGE_PROMPT` zabrania zaczepiać o zdrowie psychiczne, tragedie, politykę, religię i kłótnie — tylko lekkie, neutralne tematy (wyjątek: `topic` kanału). Polityka i religia są dozwolone tylko wtedy, gdy ktoś na kanale właśnie o nich pisze (albo są tematem kanału, `topic`). Model nie zawsze się tego trzyma, więc zaczepka o tragedii albo o polityce czy religii, o których nikt nie pisał, nie jest wysyłana. Gdy model sam zacznie zaczepkę od imienia osoby („Alisha, jak tam…”), bot je wycina, żeby nick nie padł dwa razy.
 - **Religia**: zawsze z szacunkiem — bez żartów z wiary, dwuznaczności i oceniania czyichś przekonań.
+- **Polityka i religia tylko za innymi**: bot sam nie zaczyna tych tematów. Może o nich mówić, gdy ktoś inny pisał o nich w ostatnich 10 wiadomościach (`RAISED_TOPIC_LOOKBACK` w `responder.py`) albo gdy są tematem kanału (`topic`). Odpowiedź, która mimo to wprowadza politykę lub religię, jest generowana jeszcze raz z poprawką (`UNRAISED_TOPIC_CORRECTION`); gdy i druga ją wprowadza, bot przy wołaniu odpowiada gotową linią w roli, a przy wtrącaniu się nic nie pisze. Polityczne nagłówki z newsów trafiają tylko do rozmów, które już są o polityce.
 
 ## Struktura
 
@@ -210,7 +211,7 @@ sekretarkabot/
   onoff.py             włącznik z onoff.conf (start/stop bez systemd)
   invites.py           zapamiętane kanały z zaproszeń (invited_channels.txt)
   news.py              nagłówki i wyniki meczów z RSS (polityka, sport)
-  touchy_topics.py     drażliwe tematy (tragedie, polityka, religia): bez wtrąceń i zaczepek o nie
+  touchy_topics.py     drażliwe tematy: tragedie (bez wtrąceń i zaczepek), polityka i religia (tylko gdy ktoś je poruszył)
   fixtures.py          terminarze i wyniki ze stron lig (Tauron Liga i Liga kobiet, Ekstraklasa, 1. liga)
   reports.py           odrzucone prośby z priv zapamiętane dla właścicieli kanałów
   mentions.py          czy wiadomość woła bota (nick + odmiana/zdrobnienia z nick_aliases)

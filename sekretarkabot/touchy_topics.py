@@ -1,5 +1,6 @@
-"""Topics a flirty, joking bot keeps out of unless someone asks it directly:
-tragedies, politics and religion.
+"""Touchy topics: tragedies, which a flirty, joking bot keeps out of, and
+politics and religion, which it never brings up on its own but may follow
+others into.
 
 Patterns are matched against normalize_for_matching text (ASCII, lower case).
 Word starts are anchored and stems kept narrow so everyday talk gets through:
@@ -48,10 +49,21 @@ _PATTERNS = {
     TouchyTopic.RELIGION: RELIGION_RE,
 }
 
-EVERY_TOUCHY_TOPIC = frozenset(TouchyTopic)
+# never raised by the bot itself (on 2.12 it slipped Mentzen into a joke about
+# Rupert), though it may follow a thread about them
+UNPROMPTED_BANNED = frozenset({TouchyTopic.POLITICS, TouchyTopic.RELIGION})
 
 
 def touchy_topics_in(text):
     """The touchy topics text touches on, as a frozenset (empty when none)."""
     normalized = normalize_for_matching(text)
     return frozenset(topic for topic, pattern in _PATTERNS.items() if pattern.search(normalized))
+
+
+def touchy_topics_in_lines(lines):
+    return frozenset().union(*map(touchy_topics_in, lines))
+
+
+def unraised_topics_in(text, raised):
+    """The politics or religion text brings up that is not among raised."""
+    return (touchy_topics_in(text) & UNPROMPTED_BANNED) - raised

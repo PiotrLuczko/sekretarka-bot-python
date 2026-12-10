@@ -9,14 +9,14 @@ from .ai import (ADDRESSEE_NOTE, ANSWER_HINT, CHASTE_NOTE, CHEEKY_HINT, JOIN_THR
                  JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, PROPS_REST_NOTE,
                  QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER, STATEMENT_ENDING,
                  SCHEDULE_HINT, SCHEDULE_UNKNOWN, SYSTEM_PROMPT,
-                 TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION,
+                 TONED_DOWN_SYSTEM_PROMPT, TOPIC_QUESTION, UNRAISED_TOPIC_CORRECTION,
                  build_chat, first_sentences, tidy_reply, with_user_note,
                  without_closing_question)
 from .fixtures import result_lines, schedule_lines, today_in_words
 from .intents import asks_about_result, asks_about_schedule, asks_for_joke, speaks_of_the_bots_looks
 from .safety import IN_CHARACTER_FALLBACKS, correction_for
 from .text import normalize_for_matching
-from .touchy_topics import TouchyTopic, touchy_topics_in
+from .touchy_topics import TouchyTopic, touchy_topics_in, touchy_topics_in_lines, unraised_topics_in
 
 log = logging.getLogger("sekretarkabot.responder")
 
@@ -39,10 +39,9 @@ PROPS_RE = re.compile(r"\b(kaw(a|y|e|ie|ka|ke|ki|ce|usi\w*|ow\w*)|espresso|ekspr
 # so a topic word is looked for without its last letters
 TOPIC_ENDING_LENGTH = 2
 MIN_TOPIC_STEM = 4          # shorter stems ("wia", "i") would match unrelated words
-# what an opener may bring up when it was asked about the channel's topic;
-# a tragedy never, and nothing touchy otherwise (ENGAGE_PROMPT)
-TOPIC_OPENER_EXCEPTIONS = frozenset({TouchyTopic.POLITICS, TouchyTopic.RELIGION})
-NO_EXCEPTIONS = frozenset()
+# how many of the others' latest lines count as the running conversation
+# when deciding whether someone raised politics or religion
+RAISED_TOPIC_LOOKBACK = 10
 
 
 class Ending(enum.Enum):
@@ -139,6 +138,7 @@ class Responder:
         # lines the people on the channel wrote to each other ask the bot for
         # nothing: on 9.11 a pasted article got a list of match results in reply
         requests = [text for _, text in unanswered] if prompting is Prompting.ADDRESSED else []
+        raised = _raised_topics(history, bot_nick, topic)
         instruction, ending = self._requested_instruction(requests), Ending.FREE
         if not instruction:
             ending = self._ending_for(_own_lines(history, bot_nick))
@@ -146,7 +146,7 @@ class Responder:
             if prompting is Prompting.UNPROMPTED:
                 instruction = _with_ending([ROLE_REMINDER, JOIN_THREAD_HINT, *extras], ending)
             else:
-                instruction, ending = self._reply_instruction(topic, match, extras, latest, ending)
+                instruction, ending = self._reply_instruction(topic, match, extras, latest, ending, raised)
         addressee, _ = latest
         if prompting is Prompting.ADDRESSED and addressee:
             instruction = f"{ADDRESSEE_NOTE.format(nick=addressee)} {instruction}"
@@ -154,8 +154,24 @@ class Responder:
             instruction = f"{instruction} {PROPS_REST_NOTE}"
         instruction += self._gender_note(_other_nicks(history, bot_nick))
         messages = build_chat(prompt, history, bot_nick, closing_instruction=instruction)
-        draft = _held_to(self._generate_in_role(messages, backend, bot_nick, history), ending)
+        draft = self._kept_to_raised_topics(messages, backend, bot_nick, history, ending, raised)
         return dataclasses.replace(draft, hints=_hints_in(instruction))
+
+    def _kept_to_raised_topics(self, messages, backend, bot_nick, history, ending, raised):
+        """A draft that brings up no politics or religion beyond raised, asked
+        for again once when the first one does; rejected when the retry does too."""
+        draft = _held_to(self._generate_in_role(messages, backend, bot_nick, history), ending)
+        unraised = unraised_topics_in(draft.text, raised)
+        if not unraised:
+            return draft
+        log.warning("%s reply brings up %s nobody raised, retrying: %r",
+                    backend.name, _topic_names(unraised), draft.text[:120])
+        retry_messages = with_user_note(messages, UNRAISED_TOPIC_CORRECTION)
+        retry = _held_to(self._generate_in_role(retry_messages, backend, bot_nick, history), ending)
+        if unraised_topics_in(retry.text, raised):
+            log.warning("%s retry brings them up too: %r", backend.name, retry.text[:120])
+            return Draft("", is_rejected=True)
+        return retry
 
     def _ending_for(self, own_lines):
         # two questions in a row sound like an interrogation
@@ -164,13 +180,16 @@ class Responder:
         return Ending.QUESTION if self.should_ask_question() else Ending.STATEMENT
 
     def opener(self, backend, history, bot_nick, target, topic=NO_TOPIC, match=""):
-        """A neutral line inviting target into the conversation."""
-        instruction, exceptions = self._opener_instruction(topic, match)
+        """A neutral line inviting target into the conversation; politics and
+        religion only in a conversation about them or on a channel devoted to
+        them, a tragedy never."""
+        instruction, is_topic_drawn = self._opener_instruction(topic, match)
         instruction += self._gender_note([target])
         messages = build_chat(ENGAGE_PROMPT.format(nick=target), history, bot_nick,
                               closing_instruction=instruction)
         draft = _held_to(self._generate_in_role(messages, backend, bot_nick, history), Ending.FREE)
-        draft = _kept_off_touchy_topics(draft, exceptions)
+        raised = _raised_topics(history, bot_nick, topic if is_topic_drawn else NO_TOPIC)
+        draft = _opener_kept_off_touchy_topics(draft, raised)
         return dataclasses.replace(draft, hints=_hints_in(instruction))
 
     def _gender_note(self, nicks):
@@ -206,8 +225,9 @@ class Responder:
                                     matches="; ".join(matches))
         return f"{ROLE_REMINDER} {hint}"
 
-    def _reply_instruction(self, topic, match, extras, latest, ending):
-        """The instruction and the ending it asks for; latest: the (nick, text) answered."""
+    def _reply_instruction(self, topic, match, extras, latest, ending, raised):
+        """The instruction and the ending it asks for; latest: the (nick, text)
+        answered; raised: the politics or religion the conversation is about."""
         asker, line = latest
         # someone who asked the bot something wants an answer, not a match, the
         # channel topic or the news ("potrafisz dowcipkować?" got a question about
@@ -223,19 +243,18 @@ class Responder:
             return f"{ROLE_REMINDER} {TOPIC_QUESTION.format(topic=topic.text)}", Ending.FREE
         parts = [ROLE_REMINDER]
         headline = self.news.headline_to_mention()
-        if headline:
+        if headline and not unraised_topics_in(headline, raised):
             parts.append(NEWS_HINT.format(headline=headline))
         return _with_ending(parts + extras, ending), ending
 
     @staticmethod
     def _opener_instruction(topic, match):
-        """The instruction and the touchy topics it lets the opener bring up."""
+        """The instruction, and whether it asks about the channel's topic."""
         if match:
-            return f"{ENGAGE_INSTRUCTION} {MATCH_REMINDER.format(match=match)}", NO_EXCEPTIONS
+            return f"{ENGAGE_INSTRUCTION} {MATCH_REMINDER.format(match=match)}", False
         if topic.is_drawn():
-            return (f"{ENGAGE_INSTRUCTION} {ENGAGE_TOPIC_NOTE.format(topic=topic.text)}",
-                    TOPIC_OPENER_EXCEPTIONS)
-        return ENGAGE_INSTRUCTION, NO_EXCEPTIONS
+            return f"{ENGAGE_INSTRUCTION} {ENGAGE_TOPIC_NOTE.format(topic=topic.text)}", True
+        return ENGAGE_INSTRUCTION, False
 
     def fallback_line(self, history, bot_nick):
         """A safe in-character line, preferring one not said recently."""
@@ -290,16 +309,26 @@ def _held_to(draft, ending):
     return dataclasses.replace(draft, text=first_sentences(text, MAX_REPLY_SENTENCES))
 
 
-def _kept_off_touchy_topics(draft, exceptions):
-    """The draft, or a rejected one when it brings up a touchy topic the
-    prompt alone did not keep it off: on 7.12 an opener asked Alisha about
-    "całe zamieszanie wokół religii"."""
-    touched = touchy_topics_in(draft.text) - exceptions
+def _raised_topics(history, bot_nick, topic):
+    """The touchy topics of the others' latest lines and of the channel's
+    topic, which the bot may then speak of."""
+    others = [text for nick, text in history if nick.lower() != bot_nick.lower()]
+    return touchy_topics_in_lines(others[-RAISED_TOPIC_LOOKBACK:]) | touchy_topics_in(topic.text)
+
+
+def _opener_kept_off_touchy_topics(draft, raised):
+    """The draft, or a rejected one when it brings up a tragedy, or politics or
+    religion nobody raised: on 7.12 an opener asked Alisha about "całe
+    zamieszanie wokół religii". Nobody waits for an opener, so no retry."""
+    touched = unraised_topics_in(draft.text, raised) | (touchy_topics_in(draft.text) & {TouchyTopic.TRAGEDY})
     if not touched:
         return draft
-    log.warning("opener rejected (touches on %s): %r",
-                ", ".join(sorted(topic.value for topic in touched)), draft.text[:120])
+    log.warning("opener rejected (touches on %s): %r", _topic_names(touched), draft.text[:120])
     return Draft("", is_rejected=True)
+
+
+def _topic_names(topics):
+    return ", ".join(sorted(topic.value for topic in topics))
 
 
 def _hints_in(instruction):

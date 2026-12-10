@@ -561,14 +561,14 @@ class StayingOutTest(unittest.TestCase):
     def test_joins_an_everyday_thread(self):
         self.assertEqual(len(self.butt_in_after("a ja dziś piekę ciasto")), 1)
 
-    def test_keeps_out_of_politics(self):
-        self.assertEqual(self.butt_in_after("Trump grozi wycofaniem wojsk", "no to niech wycofuje"), [])
+    def test_joins_a_thread_about_politics(self):
+        self.assertEqual(len(self.butt_in_after("Trump grozi wycofaniem wojsk", "no to niech wycofuje")), 1)
+
+    def test_joins_a_thread_about_religion(self):
+        self.assertEqual(len(self.butt_in_after("w kościele było pełno")), 1)
 
     def test_keeps_out_of_a_tragedy(self):
         self.assertEqual(self.butt_in_after("rzucili się na dziewczynę, która była ofiarą", "straszne"), [])
-
-    def test_keeps_out_of_religion(self):
-        self.assertEqual(self.butt_in_after("w kościele było pełno"), [])
 
     def test_keeps_out_of_a_bare_link(self):
         self.assertEqual(self.butt_in_after("https://www.youtube.com/watch?v=dW5e3ANr0vY"), [])

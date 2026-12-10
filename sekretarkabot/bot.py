@@ -23,7 +23,7 @@ from .mentions import MentionDetector
 from .news import News, NewsCache
 from .responder import NO_TOPIC, ChannelTopic, Prompting, ReplyChances, Responder, unanswered_lines
 from .reports import MisbehaviourReports, report_message
-from .touchy_topics import touchy_topics_in
+from .touchy_topics import TouchyTopic, touchy_topics_in_lines
 from .safety import (SELFHARM_REPLY, ReplyGuard, SlidingWindowLimiter,
                      declares_minor_age, mentions_self_harm, offences_in,
                      refusal_for)
@@ -45,8 +45,8 @@ LINES_ANSWERED_LOGGED = 5      # of the lines a reply follows, how many the log 
 # min time between unsolicited channel messages (butting in): at 3 minutes the
 # bot butted in four times in 22 minutes on one evening
 CHAN_COOLDOWN_SECONDS = 15 * 60
-# the lines checked for a touchy topic before butting in: a thread often ends
-# on a neutral "no" or "straszne" after the line that names the topic
+# the lines checked for a tragedy before butting in: a thread often ends on a
+# neutral "no" or "straszne" after the line that names it
 BUTT_IN_LOOKBACK = 4
 # the model cannot open a link, so it made up what a YouTube one was about
 BARE_LINK_RE = re.compile(r"^\s*\S*https?://\S+\s*$")
@@ -432,12 +432,14 @@ class Bot:
 
     def _reason_to_stay_out(self, conv, text):
         """Why the bot keeps out of the running thread, or "" when it may join
-        in: it took sides on politicians and joked next to a tragedy."""
+        in: it joked about hair gel after a girl was nearly shot. Politics and
+        religion are fine to follow others into."""
         if BARE_LINK_RE.match(strip_irc_codes(text)):
             return "a bare link"
         recent = unanswered_lines(self.get_context(conv), self.irc.nick)[-BUTT_IN_LOOKBACK:]
-        topics = frozenset().union(*(touchy_topics_in(line) for _, line in recent))
-        return ", ".join(sorted(topic.value for topic in topics))
+        if TouchyTopic.TRAGEDY in touchy_topics_in_lines(line for _, line in recent):
+            return TouchyTopic.TRAGEDY.value
+        return ""
 
     # ---------- messages addressed to the bot (nick mention or DM) ----------
 
