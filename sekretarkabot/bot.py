@@ -23,6 +23,7 @@ from .mentions import MentionDetector
 from .news import News, NewsCache
 from .responder import NO_TOPIC, ChannelTopic, Prompting, ReplyChances, Responder, unanswered_lines
 from .reports import MisbehaviourReports, report_message
+from .touchy_topics import touchy_topics_in
 from .safety import (SELFHARM_REPLY, ReplyGuard, SlidingWindowLimiter,
                      declares_minor_age, mentions_self_harm, offences_in,
                      refusal_for)
@@ -44,6 +45,11 @@ LINES_ANSWERED_LOGGED = 5      # of the lines a reply follows, how many the log 
 # min time between unsolicited channel messages (butting in): at 3 minutes the
 # bot butted in four times in 22 minutes on one evening
 CHAN_COOLDOWN_SECONDS = 15 * 60
+# the lines checked for a touchy topic before butting in: a thread often ends
+# on a neutral "no" or "straszne" after the line that names the topic
+BUTT_IN_LOOKBACK = 4
+# the model cannot open a link, so it made up what a YouTube one was about
+BARE_LINK_RE = re.compile(r"^\s*\S*https?://\S+\s*$")
 DEFAULT_CONTEXT_MSGS = 50       # overridden by ai.conf context_messages
 MAX_BUFFERED_CHARS = 450
 MAX_LINES = 4
@@ -61,7 +67,9 @@ RECONNECT_DELAY = 140           # seconds; lets the server drop our old session 
 SERVICES_RE = re.compile(r"(nickserv|chanserv|memoserv|hostserv|botserv)", re.I)
 AWAY_MESSAGE = "Ten bot został stworzony przez Merovingian"  # shown in /whois and to anyone messaging the bot
 DM_PREFIX = "dm:"
-INVITE_GREETING = ("Dzień dobry! Sekretarka melduje się na zaproszenie {inviter} - "
+# The inviter's nick opens the line: "na zaproszenie Merovingian" left a
+# foreign nick undeclined where Polish needs a genitive.
+INVITE_GREETING = ("{inviter}: dzięki za zaproszenie! Dzień dobry wszystkim - "
                    "wołajcie mnie po imieniu, gdy będę potrzebna.")
 INVITES_FULL_NOTICE = "Wybacz, mam już pełen kalendarz kanałów - więcej nie przyjmę."
 CHANNEL_PREFIXES = ("#", "&")
@@ -414,9 +422,22 @@ class Bot:
                 return
         if random.randint(0, 99) >= cfg["reply_chance"]:
             return
+        reason = self._reason_to_stay_out(conv, text)
+        if reason:
+            log.info("not butting into conversation on %s after %s (%s): %s", chan, nick, reason, text)
+            return
         # the line was not meant for the bot, so the transcript does not show it
         log.info("butting into conversation on %s after %s: %s", chan, nick, text)
         self._reply(conv, chan, cfg, addressed="")
+
+    def _reason_to_stay_out(self, conv, text):
+        """Why the bot keeps out of the running thread, or "" when it may join
+        in: it took sides on politicians and joked next to a tragedy."""
+        if BARE_LINK_RE.match(strip_irc_codes(text)):
+            return "a bare link"
+        recent = unanswered_lines(self.get_context(conv), self.irc.nick)[-BUTT_IN_LOOKBACK:]
+        topics = frozenset().union(*(touchy_topics_in(line) for _, line in recent))
+        return ", ".join(sorted(topic.value for topic in topics))
 
     # ---------- messages addressed to the bot (nick mention or DM) ----------
 
@@ -562,7 +583,7 @@ class Bot:
             if not text:
                 log.info("empty AI response from %s for %s", backend.name, conv)
                 return
-            log.info("replying on %s to %s; asked: %s", conv,
+            log.info("replying on %s after %s; asked: %s", conv,
                      lines_answered(history, self.irc.nick), draft.hints or "-")
             # own replies go into the conversation memory too, so the model
             # sees the whole exchange and can carry the thread on consistently
@@ -660,7 +681,8 @@ class Bot:
             draft = self.responder.opener(backend, history, self.irc.nick, target,
                                           topic=self._topic_of(cfg),
                                           match=self._draw_match_reminder(conv, cfg, target))
-            text = draft.text
+            # "Alisha: Alisha, jak tam..." when the model names the target itself
+            text = without_vocative(draft.text, target)
             if not text:
                 log.info("no engage line from %s for %s", backend.name, conv)
                 return

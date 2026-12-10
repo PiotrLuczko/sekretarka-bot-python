@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ElementTree
 
 from .safety import is_injection_attempt
-from .text import normalize_for_matching
+from .touchy_topics import TouchyTopic, touchy_topics_in
 
 log = logging.getLogger("sekretarkabot.news")
 
@@ -29,18 +29,6 @@ MAX_RESULTS = 8                 # newest first; enough for a matchday, short eno
 MAX_TODAYS_MATCHES = 10         # a full matchday across the feeds, short enough for a prompt
 USER_AGENT = "Mozilla/5.0 (compatible; SekretarkaBot)"
 
-# A flirty, joking bot must not quip about deaths, violence or disasters, so
-# such headlines are never offered to it. Word starts are anchored and stems
-# kept narrow so sport ("piłka nożna", "strzelił gola", "atakujący") and
-# politics ("zabierze głos") get through.
-SENSITIVE_RE = re.compile(
-    r"\b(nie\s+zyj\w*|zgin(al|ela|eli|ely|ac|ie)\b|zmarl\w*|smierc\w*|smierte\w*"
-    r"|zabil\w*|zabic|zabij\w*|zabojst\w*|morderst\w*|ofiar(a|y|\b)|tragedi\w*|tragiczn\w*"
-    r"|katastrof\w*|wypadek|wypadk\w*|pozar\w*|powodz\w*|zamach\w*|terror\w*|wojn\w*"
-    r"|bomb(a|y|ie|ardowa)\w*|strzelanin\w*|postrzel\w*|noz(a|em)?\b|nozownik\w*|rann\w*"
-    r"|gwalt\w*|pedofil\w*|molest\w*|samoboj\w*|porwan\w*|zaginion\w*|pogrzeb\w*|zalob\w*)"
-)
-
 # Sport sites announce a match on its day as "League: Team A - Team B.
 # Transmisja TV i stream online" (or "Gdzie oglądać?"); the part before the
 # broadcast note is the match itself. A digit after the dash means a date or
@@ -53,6 +41,9 @@ MATCH_RE = re.compile(r"^(?P<match>.*\S\s+-\s+[^\W\d].*?)\.\s+(transmisj|gdzie\s
 SCORE_RE = re.compile(r"(?<![\d:])(\d{1,3}):(\d{1,3})(?![\d:])")
 SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
 _TAG_RE = re.compile(r"<[^>]+>")
+# Portals tag headlines with "[OGLĄDAJ]", "[WIDEO]", "[ZDJĘCIA]": the model
+# quoted them back on the channel as if they were part of the news.
+_MEDIA_TAG_RE = re.compile(r"\[[^\]]{1,30}\]")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -138,7 +129,7 @@ class News:
             return
         with self.lock:
             self.feeds[url] = Feed(self.clock(), items)
-        log.info("news feed %s refreshed: %d usable headlines", url, len(items))
+        log.debug("news feed %s refreshed: %d usable headlines", url, len(items))
 
     def _fresh_items(self):
         now = self.clock()
@@ -179,7 +170,7 @@ class NewsCache:
 
 def parse_feed(rss_text):
     root = ElementTree.fromstring(rss_text)
-    items = (FeedItem(_plain_text(item.findtext("title")),
+    items = (FeedItem(_headline_text(item.findtext("title")),
                       _parse_date(item.findtext("pubDate")),
                       _plain_text(item.findtext("description"))[:MAX_SUMMARY_CHARS])
              for item in root.iter("item"))
@@ -204,7 +195,8 @@ def is_suitable(headline):
     """Short, light enough to joke near, and not an attempt to steer the model."""
     if len(headline) > MAX_HEADLINE_CHARS or is_injection_attempt(headline):
         return False
-    return not SENSITIVE_RE.search(normalize_for_matching(headline))
+    # a flirty, joking bot must not quip about deaths, violence or disasters
+    return TouchyTopic.TRAGEDY not in touchy_topics_in(headline)
 
 
 def _is_clock_time(hours, minutes):
@@ -216,6 +208,10 @@ def _result_of(item):
     # ("Spotkanie zakończyło się remisem 2:2.")
     result = result_in(item.summary)
     return f"{item.title}: {result}" if result and is_suitable(result) else ""
+
+
+def _headline_text(title):
+    return _plain_text(_MEDIA_TAG_RE.sub(" ", title or ""))
 
 
 def _plain_text(text):

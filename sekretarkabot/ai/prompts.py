@@ -108,8 +108,11 @@ ROLE_REMINDER = (
 # tends to ask one every time.
 # Offered now and then with a real headline from news.py: the model knows no
 # current events, so anything topical has to come from outside.
-NEWS_HINT = ("(Wtrąć przy okazji krótką, lekką wzmiankę o tej aktualnej wiadomości: \"{headline}\" - "
-             "bez opowiadania się po żadnej stronie i bez dopowiadania faktów, których w niej nie ma.)")
+# "Only if it fits": told to mention it outright, the model tied a politician
+# on a TV show to a remark about its skirt.
+NEWS_HINT = ("(Jeśli da się to naturalnie powiązać z rozmową, wtrąć przy okazji krótką, lekką "
+             "wzmiankę o tej aktualnej wiadomości: \"{headline}\" - bez opowiadania się po żadnej "
+             "stronie i bez dopowiadania faktów, których w niej nie ma. Jeśli nie pasuje, pomiń ją.)")
 # Closes a reply to a question instead of the news, topic and match hints:
 # with those next to it the model answered "wolisz kawę?" with volleyball
 # news, and named whoever spoke before the person who asked.
@@ -121,10 +124,15 @@ ADDRESSEE_NOTE = ("(Piszesz teraz tylko do {nick}: odpowiedz na ostatnią wiadom
                   "nie zwracaj się w tej odpowiedzi do nikogo innego i nie przypisuj jej "
                   "słów innych osób.)")
 # Nobody spoke to the bot, so what it can add is a voice in the running thread.
+# Left to guess, the model wrote about a courier under a YouTube link and made
+# up a score out of "Jaga 29 w LE Pralka 30".
 JOIN_THREAD_HINT = ("(Nikt nie pisał do Ciebie: wtrącasz się do rozmowy innych. Kontynuuj wątek, "
                     "który właśnie prowadzą - dorzuć własny komentarz do tego, o czym mówią ostatnie "
                     "wiadomości. Nie zmieniaj tematu, nie wracaj do starszych wątków, nie odpowiadaj "
-                    "na pytania, które zadali sobie nawzajem, i nie przypisuj słów jednej osoby innej.)")
+                    "na pytania, które zadali sobie nawzajem, i nie przypisuj słów jednej osoby innej. "
+                    "Opieraj się tylko na tym, co napisali: nie zgaduj, co jest w linku ani co znaczy "
+                    "skrót, i nie dopowiadaj wyników ani faktów. Gdy mówią o czymś poważnym albo "
+                    "smutnym, bez żartów - krótko i życzliwie.)")
 # Drawn per reply and per opener on channels with a topic (channels.conf):
 # replaces the usual ending, as a question is the whole point of it.
 TOPIC_QUESTION = ("(Tym razem zakończ otwartym pytaniem związanym z tematem tego kanału: {topic} - "
@@ -180,6 +188,11 @@ JOKE_REQUEST = ("(Ktoś prosi o dowcip - opowiedz jeden krótki dowcip albo such
 JOKE_HINT = ("(Tym razem wpleć krótki dowcip albo suchar pasujący do rozmowy - jedno zdanie, "
              "bez dowcipów o religii, narodowościach i czyimś wyglądzie; przy poważnej "
              "albo smutnej rozmowie zignoruj tę wskazówkę.)")
+# On channels with cheeky_chance 0 at this hour (channels.conf): the flirty
+# persona alone answered "lepiej popraw bluzkę" with a button about to pop.
+CHASTE_NOTE = ("(Na tym kanale bez pikanterii: żadnych dwuznaczności ani aluzji do swojego ciała, "
+               "biustu, bluzki, spódnicy czy schylania się - także gdy ktoś prowokuje; "
+               "wtedy odpowiedz z humorem i dystansem.)")
 QUESTION_ENDING = "(Zakończ otwartym pytaniem, które zachęci do dalszej rozmowy.)"
 STATEMENT_ENDING = "(Tym razem nie zadawaj pytania - zakończ komentarzem, żartem albo stwierdzeniem.)"
 
@@ -212,7 +225,7 @@ ENGAGE_PROMPT = (
 ENGAGE_INSTRUCTION = "Napisz teraz zaczepkę."
 
 ALL_PROMPTS = (SYSTEM_PROMPT, TONED_DOWN_SYSTEM_PROMPT, ENGAGE_PROMPT, ROLE_REMINDER,
-               NEWS_HINT, ANSWER_HINT, ADDRESSEE_NOTE, JOIN_THREAD_HINT, PROPS_REST_NOTE, GENDER_NOTE, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT,
+               NEWS_HINT, ANSWER_HINT, ADDRESSEE_NOTE, JOIN_THREAD_HINT, PROPS_REST_NOTE, GENDER_NOTE, TOPIC_QUESTION, ENGAGE_TOPIC_NOTE, MATCH_REMINDER, CHEEKY_HINT, CHASTE_NOTE,
                RESULTS_HINT, RESULTS_UNKNOWN, SCHEDULE_HINT, SCHEDULE_UNKNOWN,
                JOKE_REQUEST, JOKE_HINT,
                QUESTION_ENDING, STATEMENT_ENDING)

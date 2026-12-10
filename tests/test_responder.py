@@ -1,6 +1,6 @@
 import unittest
 
-from sekretarkabot.ai import (ADDRESSEE_NOTE, ALL_PROMPTS, ANSWER_HINT, JOIN_THREAD_HINT, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
+from sekretarkabot.ai import (ADDRESSEE_NOTE, ALL_PROMPTS, ANSWER_HINT, JOIN_THREAD_HINT, CHASTE_NOTE, CHEEKY_HINT, ENGAGE_TOPIC_NOTE, JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT,
                               GENDER_NOTE, PROPS_REST_NOTE,
                               QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER,
                               SCHEDULE_HINT, SCHEDULE_UNKNOWN,
@@ -139,6 +139,20 @@ class CheekyTest(unittest.TestCase):
         create_responder().opener(backend, HISTORY, BOT, target="ola")
 
         self.assertNotIn(CHEEKY_HINT, backend.last_user_turn)
+
+
+NEVER_CHEEKY = ReplyChances(cheeky=0)
+
+
+class ChasteTest(unittest.TestCase):
+    def test_channel_without_cheek_asks_for_a_chaste_reply(self):
+        self.assertIn(CHASTE_NOTE, reply_turn(chances=NEVER_CHEEKY))
+
+    def test_channel_with_cheek_drawn_gets_no_chaste_note(self):
+        self.assertNotIn(CHASTE_NOTE, reply_turn(chances=ALWAYS_CHEEKY))
+
+    def test_toned_down_persona_needs_no_chaste_note(self):
+        self.assertNotIn(CHASTE_NOTE, reply_turn(is_toned_down=True, chances=NEVER_CHEEKY))
 
 
 class JokeTest(unittest.TestCase):
@@ -395,6 +409,7 @@ class NewsTest(unittest.TestCase):
         self.assertNotIn(HEADLINE, backend.last_user_turn)
 
 
+RELIGIOUS_OPENER = "Śledzisz te statystyki o religii w Polsce?"
 ALWAYS_RELIGION = ChannelTopic("religia i wiara", chance=100)
 NEVER_RELIGION = ChannelTopic("religia i wiara", chance=0)
 
@@ -444,6 +459,12 @@ class TopicTest(unittest.TestCase):
         create_responder().opener(backend, HISTORY, BOT, target="ola", topic=ALWAYS_RELIGION)
 
         self.assertIn(ENGAGE_TOPIC_NOTE.format(topic="religia i wiara"), backend.last_user_turn)
+
+    def test_drawn_topic_lets_the_opener_ask_about_it(self):
+        draft = create_responder().opener(ScriptedBackend(RELIGIOUS_OPENER), HISTORY, BOT,
+                                          target="ola", topic=ALWAYS_RELIGION)
+
+        self.assertEqual(draft.text, RELIGIOUS_OPENER)
 
 
 MATCH = "Tauron Liga: Skra Bełchatów - Warta Zawiercie"
@@ -593,6 +614,14 @@ class OpenerTest(unittest.TestCase):
         self.assertEqual(draft.text, "Jak mija dzień?")
         self.assertIn("ZAKAZ FLIRTU", backend.last_system_prompt)
         self.assertIn("ola", backend.last_system_prompt)
+
+    def test_opener_bringing_up_a_touchy_topic_is_rejected(self):
+        for opener in (RELIGIOUS_OPENER, "Co sądzisz o tym, co Trump mówi o wojskach?"):
+            with self.subTest(opener=opener):
+                draft = create_responder().opener(ScriptedBackend(opener), HISTORY, BOT, target="ola")
+
+                self.assertTrue(draft.is_rejected)
+                self.assertEqual(draft.text, "")
 
 
 if __name__ == "__main__":

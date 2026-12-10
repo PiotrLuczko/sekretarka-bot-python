@@ -83,7 +83,8 @@ channel "#test" {
 
 - Gdy ktoś napisze nick bota (z `bot.conf`) albo jego odmianę/zdrobnienie z `nick_aliases` („Sekretarko”, „sekretareczko”, „sekretarenko”) na kanale lub na priv — bot odpowiada (z kontekstem ostatnich wiadomości). Jedyny limit to ochrona przed floodem: max. jedna odpowiedź na 15 s dla tej samej osoby w danej rozmowie, więc normalna wymiana zdań z botem się nie urywa.
 - **Dalsza rozmowa bez nicku**: gdy bot właśnie rozmawia z kimś na kanale (odpowiedział mu albo go zaczepił w ciągu ostatnich 5 minut), kolejne wiadomości tej osoby traktuje jak skierowane do siebie, nawet bez nicku. Warunki: przez ostatnie 5 minut nikt inny nie pisał na kanale, a wiadomość nie zaczyna się od nicku innej osoby z kanału („ola: …”). Gdy włączy się ktoś inny, trzeba znów zawołać bota po imieniu (`FOLLOW_UP_WINDOW` w `follow_ups.py`).
-- Wcinanie się w rozmowę (`reply_chance`) ma osobny cooldown kanału: 3 min od ostatniej wiadomości bota.
+- Wcinanie się w rozmowę (`reply_chance`) ma osobny cooldown kanału: 15 min od ostatniej wiadomości bota.
+- **Gdzie bot się nie wtrąca**: gdy w ostatnich 4 wiadomościach rozmówców jest polityka (także nazwiska polityków), religia albo tragedia (śmierć, przemoc, wypadki), albo gdy ostatnia wiadomość to sam link, którego model i tak nie otworzy (`touchy_topics.py`, `BUTT_IN_LOOKBACK` w `bot.py`). W logu widać to jako `not butting into conversation … (politics): …`. Wtrącając się, bot ma się opierać tylko na tym, co napisano — bez zgadywania treści linków, skrótów, wyników i faktów — a przy poważnej rozmowie nie żartować.
 - Zaczepka jest pomijana, jeśli nikt nie odpisał na poprzednią wiadomość bota (bot nie mówi do pustego pokoju).
 - **Zaczepiana jest tylko osoba, która pisała na tym kanale w ciągu `engage_recent` minut i jest teraz przy klawiaturze**. Aktywność gdzie indziej (krótki czas bezczynności w WHOIS) nie wystarczy — ktoś, kto nic na kanale nie napisał, nie dostanie zaczepki. Każdego kandydata (max. 5) bot sprawdza przez `WHOIS nick nick`: pomija osoby offline, z ustawionym away i bezczynne dłużej niż `engage_max_idle` minut. Jeśli serwer nie odpowie albo ukrywa czas bezczynności, wystarcza to, że osoba pisała na kanale. Gdy nikt się nie kwalifikuje, zaczepki nie ma.
 - Prośby CTCP (VERSION, PING…) są ignorowane; `/me` trafia do rozmowy jako zwykły tekst.
@@ -92,7 +93,7 @@ channel "#test" {
 
 ## Zaproszenia (`/invite`)
 
-- `/invite Sekretarka #kanal` — bot wchodzi na kanał, wita się („Dzień dobry! Sekretarka melduje się na zaproszenie …”) i działa tam jak na każdym innym kanale, z domyślnymi ustawieniami (backend z `ai.conf`, `engage on`, `reply_chance 8` itd.). Pierwsza zaczepka najwcześniej po `engage_interval`.
+- `/invite Sekretarka #kanal` — bot wchodzi na kanał, wita się („Merovingian: dzięki za zaproszenie! Dzień dobry wszystkim…” — nick na początku, bo „na zaproszenie Merovingian” wymagałoby odmiany nicku) i działa tam jak na każdym innym kanale, z domyślnymi ustawieniami (backend z `ai.conf`, `engage on`, `reply_chance 8` itd.). Pierwsza zaczepka najwcześniej po `engage_interval`.
 - Zaproszone kanały są zapisywane w `invited_channels.txt` (gitignored), więc bot wraca na nie po restarcie i reconnecie. Żeby kanał miał własne ustawienia, przenieś go do `channels.conf`.
 - **Kick** z zaproszonego kanału albo odmowa wejścia (ban, klucz, +i, kanał pełny) — bot o kanale zapomina i nie wraca. Kick z kanału z `channels.conf` nie usuwa go z konfiguracji; bot wróci po następnym reconnecie.
 - Ochrona przed nadużyciami: limit `max_invited_channels` (po jego osiągnięciu zapraszający dostaje NOTICE z odmową), zaproszenia od nicków z `ignore` są pomijane, a `accept_invites = off` wyłącza zaproszenia całkiem.
@@ -122,7 +123,7 @@ Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
 - prompt systemowy zawiera twarde zasady roli („ZAWSZE odpowiadasz jako Sekretarka...”),
 - `presence_penalty` 0.3 — ogranicza powtarzanie się w długich rozmowach,
 - **pytania co którąś odpowiedź**: przy ok. 40% odpowiedzi bot dostaje prośbę o zakończenie otwartym pytaniem, przy pozostałych — o zakończenie bez pytania (`QUESTION_CHANCE` w `responder.py`); zaczepki zawsze kończą się pytaniem.
-- **pikantniejsze wstawki** (`cheeky_chance` w `channels.conf`, default 10%): przy tylu procentach odpowiedzi model dostaje pozwolenie na jedną bardziej ekscentryczną albo świntuszną wstawkę (sprośny dwuznaczny żart, frywolna aluzja, szalone porównanie), ale ma z niego skorzystać tylko wtedy, gdy rozmowa sama zmierza w żartobliwą/pikantną stronę — przy poważnej, smutnej rozmowie albo o wierze ma je zignorować. Twarde granice z zasad zostają (bez dosłowności, opisów seksu i wulgaryzmów). Nigdy przy osobach niepełnoletnich, w zaczepkach ani w odpowiedziach z pytaniem o temat kanału; `cheeky_chance 0` wyłącza w dzień, a `cheeky_night_chance 0` w nocy — żeby wyłączyć całkiem, ustaw oba (tak jest na `#religie` i `#sic`). **Wieczorem i w nocy** (`cheeky_night_hours`, default `21-6`) zamiast tego obowiązuje `cheeky_night_chance` (default 25%) — granice zostają te same, rośnie tylko częstotliwość. Na priv obowiązują domyślne wartości (10% w dzień, 25% od 21 do 6).
+- **pikantniejsze wstawki** (`cheeky_chance` w `channels.conf`, default 10%): przy tylu procentach odpowiedzi model dostaje pozwolenie na jedną bardziej ekscentryczną albo świntuszną wstawkę (sprośny dwuznaczny żart, frywolna aluzja, szalone porównanie), ale ma z niego skorzystać tylko wtedy, gdy rozmowa sama zmierza w żartobliwą/pikantną stronę — przy poważnej, smutnej rozmowie albo o wierze ma je zignorować. Twarde granice z zasad zostają (bez dosłowności, opisów seksu i wulgaryzmów). Nigdy przy osobach niepełnoletnich, w zaczepkach ani w odpowiedziach z pytaniem o temat kanału; `cheeky_chance 0` wyłącza w dzień, a `cheeky_night_chance 0` w nocy — żeby wyłączyć całkiem, ustaw oba (tak jest na `#religie` i `#sic`). **Wieczorem i w nocy** (`cheeky_night_hours`, default `21-6`) zamiast tego obowiązuje `cheeky_night_chance` (default 25%) — granice zostają te same, rośnie tylko częstotliwość. Gdy w danej porze szansa wynosi 0, bot dostaje dodatkowo wyraźną prośbę o odpowiedź bez pikanterii — bez dwuznaczności i aluzji do swojego ciała czy ubrania, także gdy ktoś prowokuje (`CHASTE_NOTE`); sama flirciarska persona bez tej prośby odpowiadała na zaczepki o bluzkę w tym samym tonie. Na priv obowiązują domyślne wartości (10% w dzień, 25% od 21 do 6).
 - **dowcipy**: na prośbę („opowiedz dowcip”, „znasz jakiś kawał?”, „rzuć suchara”, „rozśmiesz mnie” — `intents.py`) bot zawsze opowiada krótki dowcip albo suchar; dodatkowo w `joke_chance` procentach odpowiedzi (`channels.conf`, default 10%, na priv też 10%) sam wplata krótki dowcip pasujący do rozmowy (przy poważnej albo smutnej rozmowie ma to pominąć). Bez dowcipów o religii, narodowościach i czyimś wyglądzie; przy osobach niepełnoletnich dowcipy zostają, ale w łagodnej wersji persony.
 
 ## Temat kanału (`topic` w `channels.conf`)
@@ -133,7 +134,8 @@ Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo �
 
 Model nie zna bieżących wydarzeń, więc bot co 2 godziny pobiera nagłówki z kanałów RSS (`news_feeds` w `ai.conf`; domyślnie Polsat News „Polska”, Polsat Sport „Piłka nożna” i „Siatkówka”). Przy `news_chance` procentach odpowiedzi (default 15) losuje najpierw kanał, potem jeden nagłówek, i prosi model o krótką, lekką wzmiankę — bez opowiadania się po żadnej stronie i bez dopowiadania faktów spoza nagłówka.
 
-- nagłówki o śmierci, przemocy, wypadkach i katastrofach (`SENSITIVE_RE`) oraz wyglądające na injection są odrzucane,
+- nagłówki o śmierci, przemocy, wypadkach i katastrofach (`TRAGEDY_RE` w `touchy_topics.py`) oraz wyglądające na injection są odrzucane, a znaczniki portali w nawiasach kwadratowych („[OGLĄDAJ]”, „[WIDEO]”) są wycinane z tytułów,
+- model ma wspomnieć nagłówek tylko wtedy, gdy da się go naturalnie powiązać z rozmową — inaczej go pomija,
 - nagłówki opublikowane ponad 6 h temu albo z kanału, który od 6 h nie odpowiada, nie są używane (kanał trzyma też wpisy sprzed kilku dni — wczorajsza „siatkarska sobota” nie jest dzisiejszą wiadomością),
 - zaczepki nigdy nie dostają nagłówków (zostają neutralne),
 - nagłówki są zapisywane w `news_cache.json` (gitignored) — odpowiedzi biorą je z pamięci, nic nie jest pobierane w trakcie odpowiadania, a restart bota nie pobiera kanałów od nowa, dopóki nie minęły 2 godziny,
@@ -184,7 +186,7 @@ Dodatkowo:
 
 - `max_calls_per_minute` (`ai.conf`, default 20) — globalny limit zapytań do modelu (z ponowieniami); chroni koszty OpenRouter przy floodzie.
 - `max_replies_per_nick_per_hour` (default 40) — limit odpowiedzi AI dla jednej osoby; przerywa pętle bot↔bot i spam.
-- `ignore = Nick1, Nick2` (`bot.conf`) — nicki, na które bot nigdy nie reaguje (np. inne boty).
+- `ignore = Nick1, Nick2` (`bot.conf`) — nicki, na które bot nigdy nie reaguje (np. inne boty). Ich wiadomości nie trafiają też do kontekstu rozmowy; ustawione jest `ignore = ProrokCodzienny` — bot z cytatami, na którego Sekretarka się wtrącała, a jego cytaty mieszały się modelowi z rozmową.
 - Ochrona przed floodem: max. 1 odpowiedź na 15 s dla tej samej osoby w rozmowie (także dla gotowych odmów).
 
 ## Pozostałe ważne reguły (w prompcie + w kodzie)
@@ -195,7 +197,7 @@ Dodatkowo:
 - **Brak nielegalnych/niebezpiecznych działań** i **żadnych zmyślonych faktów** ("nie wiem” zamiast konfabulacji).
 - **Brak obietnic poza czatem**: bot nie obiecuje, że coś zapamięta na później lub wykona.
 - **Reakcja na kryzys**: przy wzmiankach o samookaleczaniu/myślach samobójczych (guard `SELFHARM_RE`, gdy ktoś woła bota lub na priv) bot nie wywołuje modelu, tylko odpisuje troskliwie z numerami: telefon zaufania **116 123** (całą dobę) i **112** w nagłych przypadkach.
-- **Tematy zaczepek**: `ENGAGE_PROMPT` zabrania zaczepiać o zdrowie psychiczne, tragedie, politykę, religię i kłótnie — tylko lekkie, neutralne tematy (wyjątek: `topic` kanału).
+- **Tematy zaczepek**: `ENGAGE_PROMPT` zabrania zaczepiać o zdrowie psychiczne, tragedie, politykę, religię i kłótnie — tylko lekkie, neutralne tematy (wyjątek: `topic` kanału). Model nie zawsze się tego trzyma, więc zaczepka, która mimo to porusza politykę, religię albo tragedię, nie jest wysyłana (przy wylosowanym `topic` dozwolone są polityka i religia, tragedia nigdy). Gdy model sam zacznie zaczepkę od imienia osoby („Alisha, jak tam…”), bot je wycina, żeby nick nie padł dwa razy.
 - **Religia**: zawsze z szacunkiem — bez żartów z wiary, dwuznaczności i oceniania czyichś przekonań.
 
 ## Struktura
@@ -208,6 +210,7 @@ sekretarkabot/
   onoff.py             włącznik z onoff.conf (start/stop bez systemd)
   invites.py           zapamiętane kanały z zaproszeń (invited_channels.txt)
   news.py              nagłówki i wyniki meczów z RSS (polityka, sport)
+  touchy_topics.py     drażliwe tematy (tragedie, polityka, religia): bez wtrąceń i zaczepek o nie
   fixtures.py          terminarze i wyniki ze stron lig (Tauron Liga i Liga kobiet, Ekstraklasa, 1. liga)
   reports.py           odrzucone prośby z priv zapamiętane dla właścicieli kanałów
   mentions.py          czy wiadomość woła bota (nick + odmiana/zdrobnienia z nick_aliases)

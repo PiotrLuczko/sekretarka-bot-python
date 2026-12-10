@@ -132,7 +132,7 @@ class Fixtures:
             return
         with self.lock:
             self.by_source[source.url] = (self.clock(), tuple(fixtures))
-        log.info("fixtures %s refreshed: %d matches", source.url, len(fixtures))
+        log.debug("fixtures %s refreshed: %d matches", source.url, len(fixtures))
 
 
 def _as_seen_at(fixture, now):

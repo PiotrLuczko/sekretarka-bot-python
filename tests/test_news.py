@@ -70,6 +70,11 @@ class ParseTest(unittest.TestCase):
         self.assertEqual([item.title for item in items], [POLITICS, SPORT])
         self.assertEqual(items[0].published, NOON)
 
+    def test_reads_titles_without_media_tags(self):
+        items = parse_feed(rss(f"[OGLĄDAJ] {POLITICS} [WIDEO]"))
+
+        self.assertEqual(items[0].title, POLITICS)
+
     def test_reads_the_lead_without_html(self):
         items = parse_feed(rss(SPORT, summary=f'<img src="x.jpg"/><p>{RESULT_LEAD}</p>'))
 

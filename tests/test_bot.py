@@ -547,6 +547,33 @@ class RequestWhenButtingInTest(unittest.TestCase):
         self.assertIn(self.RESULTS_REQUEST, backend.last_user_turn)
 
 
+class StayingOutTest(unittest.TestCase):
+    def butt_in_after(self, *lines):
+        """The model calls made once others wrote lines, with butting in sure to be drawn."""
+        backend = ScriptedBackend(GOOD)
+        bot = create_bot(backend)
+        bot.channels[CHANNEL].update(engage=True, reply_chance=100)
+        for line in lines:
+            bot.on_message("ola", CHANNEL, line)
+        self.assertTrue(wait_until_idle(bot, CHANNEL))
+        return backend.requests
+
+    def test_joins_an_everyday_thread(self):
+        self.assertEqual(len(self.butt_in_after("a ja dziś piekę ciasto")), 1)
+
+    def test_keeps_out_of_politics(self):
+        self.assertEqual(self.butt_in_after("Trump grozi wycofaniem wojsk", "no to niech wycofuje"), [])
+
+    def test_keeps_out_of_a_tragedy(self):
+        self.assertEqual(self.butt_in_after("rzucili się na dziewczynę, która była ofiarą", "straszne"), [])
+
+    def test_keeps_out_of_religion(self):
+        self.assertEqual(self.butt_in_after("w kościele było pełno"), [])
+
+    def test_keeps_out_of_a_bare_link(self):
+        self.assertEqual(self.butt_in_after("https://www.youtube.com/watch?v=dW5e3ANr0vY"), [])
+
+
 class ConnectTest(unittest.TestCase):
     def test_nickserv_password_comes_from_api_keys(self):
         bot = create_bot(ScriptedBackend(GOOD), api_keys={"nickserv_password": "z-api-keys"})
@@ -678,6 +705,14 @@ class EngageTest(unittest.TestCase):
 
         self.assertEqual(bot.sent, [(CHANNEL, f"ala: {OPENER}")])
 
+    def test_opener_does_not_name_its_target_twice(self):
+        bot = create_bot(ScriptedBackend(f"Ala, {OPENER}"))
+        bot.on_message("ala", CHANNEL, "hej")
+
+        self.assertTrue(engage_and_wait(bot))
+
+        self.assertEqual(bot.sent, [(CHANNEL, f"ala: {OPENER}")])
+
     def test_rejected_opener_is_not_sent(self):
         backend = ScriptedBackend("As an AI, I would like to chat.")
         bot = create_bot(backend)
@@ -759,7 +794,7 @@ class InviteTest(unittest.TestCase):
 
         self.assertEqual(bot.joined, [INVITED])
         self.assertEqual(greeting[0], INVITED)
-        self.assertIn("na zaproszenie ala", greeting[1])
+        self.assertTrue(greeting[1].startswith("ala: dzięki za zaproszenie"))
         self.assertTrue(bot.message_sent.wait(ANSWER_TIMEOUT))
         self.assertEqual(bot.sent[-1], (INVITED, GOOD))
 

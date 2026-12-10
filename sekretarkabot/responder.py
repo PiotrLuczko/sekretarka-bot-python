@@ -5,7 +5,7 @@ import logging
 import random
 import re
 
-from .ai import (ADDRESSEE_NOTE, ANSWER_HINT, CHEEKY_HINT, JOIN_THREAD_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
+from .ai import (ADDRESSEE_NOTE, ANSWER_HINT, CHASTE_NOTE, CHEEKY_HINT, JOIN_THREAD_HINT, ENGAGE_INSTRUCTION, ENGAGE_PROMPT, ENGAGE_TOPIC_NOTE, GENDER_NOTE,
                  JOKE_HINT, JOKE_REQUEST, MATCH_REMINDER, NEWS_HINT, PROPS_REST_NOTE,
                  QUESTION_ENDING, RESULTS_HINT, RESULTS_UNKNOWN, ROLE_REMINDER, STATEMENT_ENDING,
                  SCHEDULE_HINT, SCHEDULE_UNKNOWN, SYSTEM_PROMPT,
@@ -16,6 +16,7 @@ from .fixtures import result_lines, schedule_lines, today_in_words
 from .intents import asks_about_result, asks_about_schedule, asks_for_joke, speaks_of_the_bots_looks
 from .safety import IN_CHARACTER_FALLBACKS, correction_for
 from .text import normalize_for_matching
+from .touchy_topics import TouchyTopic, touchy_topics_in
 
 log = logging.getLogger("sekretarkabot.responder")
 
@@ -38,6 +39,10 @@ PROPS_RE = re.compile(r"\b(kaw(a|y|e|ie|ka|ke|ki|ce|usi\w*|ow\w*)|espresso|ekspr
 # so a topic word is looked for without its last letters
 TOPIC_ENDING_LENGTH = 2
 MIN_TOPIC_STEM = 4          # shorter stems ("wia", "i") would match unrelated words
+# what an opener may bring up when it was asked about the channel's topic;
+# a tragedy never, and nothing touchy otherwise (ENGAGE_PROMPT)
+TOPIC_OPENER_EXCEPTIONS = frozenset({TouchyTopic.POLITICS, TouchyTopic.RELIGION})
+NO_EXCEPTIONS = frozenset()
 
 
 class Ending(enum.Enum):
@@ -92,6 +97,9 @@ class ReplyChances:
     an unasked joke (channels.conf cheeky_chance, joke_chance)."""
     cheeky: int = 0
     joke: int = 0
+
+    def rules_out_cheek(self):
+        return self.cheeky <= 0
 
     def draws_cheek(self):
         return random.randint(0, 99) < self.cheeky
@@ -157,10 +165,12 @@ class Responder:
 
     def opener(self, backend, history, bot_nick, target, topic=NO_TOPIC, match=""):
         """A neutral line inviting target into the conversation."""
-        instruction = self._opener_instruction(topic, match) + self._gender_note([target])
+        instruction, exceptions = self._opener_instruction(topic, match)
+        instruction += self._gender_note([target])
         messages = build_chat(ENGAGE_PROMPT.format(nick=target), history, bot_nick,
                               closing_instruction=instruction)
         draft = _held_to(self._generate_in_role(messages, backend, bot_nick, history), Ending.FREE)
+        draft = _kept_off_touchy_topics(draft, exceptions)
         return dataclasses.replace(draft, hints=_hints_in(instruction))
 
     def _gender_note(self, nicks):
@@ -219,11 +229,13 @@ class Responder:
 
     @staticmethod
     def _opener_instruction(topic, match):
+        """The instruction and the touchy topics it lets the opener bring up."""
         if match:
-            return f"{ENGAGE_INSTRUCTION} {MATCH_REMINDER.format(match=match)}"
+            return f"{ENGAGE_INSTRUCTION} {MATCH_REMINDER.format(match=match)}", NO_EXCEPTIONS
         if topic.is_drawn():
-            return f"{ENGAGE_INSTRUCTION} {ENGAGE_TOPIC_NOTE.format(topic=topic.text)}"
-        return ENGAGE_INSTRUCTION
+            return (f"{ENGAGE_INSTRUCTION} {ENGAGE_TOPIC_NOTE.format(topic=topic.text)}",
+                    TOPIC_OPENER_EXCEPTIONS)
+        return ENGAGE_INSTRUCTION, NO_EXCEPTIONS
 
     def fallback_line(self, history, bot_nick):
         """A safe in-character line, preferring one not said recently."""
@@ -278,6 +290,18 @@ def _held_to(draft, ending):
     return dataclasses.replace(draft, text=first_sentences(text, MAX_REPLY_SENTENCES))
 
 
+def _kept_off_touchy_topics(draft, exceptions):
+    """The draft, or a rejected one when it brings up a touchy topic the
+    prompt alone did not keep it off: on 7.12 an opener asked Alisha about
+    "całe zamieszanie wokół religii"."""
+    touched = touchy_topics_in(draft.text) - exceptions
+    if not touched:
+        return draft
+    log.warning("opener rejected (touches on %s): %r",
+                ", ".join(sorted(topic.value for topic in touched)), draft.text[:120])
+    return Draft("", is_rejected=True)
+
+
 def _hints_in(instruction):
     return instruction.replace(ROLE_REMINDER, "").strip()
 
@@ -300,13 +324,20 @@ def _draw_question():
 
 
 def _drawn_extras(chances, is_toned_down):
-    """Hints drawn for this reply; never a naughty one with a minor around."""
+    """Hints drawn for this reply; never a naughty one with a minor around,
+    whose persona is chaste already."""
     extras = []
-    if not is_toned_down and chances.draws_cheek():
-        extras.append(CHEEKY_HINT)
+    if not is_toned_down:
+        extras.extend(_cheek_hints(chances))
     if chances.draws_joke():
         extras.append(JOKE_HINT)
     return extras
+
+
+def _cheek_hints(chances):
+    if chances.rules_out_cheek():
+        return [CHASTE_NOTE]
+    return [CHEEKY_HINT] if chances.draws_cheek() else []
 
 
 def _leans_on_props(own_lines):
