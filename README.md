@@ -201,44 +201,6 @@ Dodatkowo:
 - **Religia**: zawsze z szacunkiem — bez żartów z wiary, dwuznaczności i oceniania czyichś przekonań.
 - **Polityka i religia tylko za innymi**: bot sam nie zaczyna tych tematów. Może o nich mówić, gdy ktoś inny pisał o nich w ostatnich 10 wiadomościach (`RAISED_TOPIC_LOOKBACK` w `responder.py`) albo gdy są tematem kanału (`topic`). Odpowiedź, która mimo to wprowadza politykę lub religię, jest generowana jeszcze raz z poprawką (`UNRAISED_TOPIC_CORRECTION`); gdy i druga ją wprowadza, bot przy wołaniu odpowiada gotową linią w roli, a przy wtrącaniu się nic nie pisze. Polityczne nagłówki z newsów trafiają tylko do rozmów, które już są o polityce.
 
-## Struktura
-
-```
-sekretarkabot/
-  __main__.py          start (logowanie + Bot().run())
-  bot.py               zdarzenia IRC: routing wiadomości, cooldowny, zaczepki, timery
-  activity.py          kto jest na kanale i kiedy ostatnio pisał
-  onoff.py             włącznik z onoff.conf (start/stop bez systemd)
-  invites.py           zapamiętane kanały z zaproszeń (invited_channels.txt)
-  news.py              nagłówki i wyniki meczów z RSS (polityka, sport)
-  touchy_topics.py     drażliwe tematy: tragedie (bez wtrąceń i zaczepek), polityka i religia (tylko gdy ktoś je poruszył)
-  fixtures.py          terminarze i wyniki ze stron lig (Tauron Liga i Liga kobiet, Ekstraklasa, 1. liga)
-  reports.py           odrzucone prośby z priv zapamiętane dla właścicieli kanałów
-  mentions.py          czy wiadomość woła bota (nick + odmiana/zdrobnienia z nick_aliases)
-  follow_ups.py        z kim bot właśnie rozmawia na kanale (dalsza rozmowa bez nicku)
-  intents.py           o co prosi wiadomość: wynik meczu, terminarz, dowcip
-  genders.py           płeć, którą rozmówcy podali o sobie (genders.json)
-  minors.py            nicki osób niepełnoletnich (minors.json)
-  memory.py            ostatnie wiadomości rozmów, z kanałów zapisywane (conversations.json)
-  storage.py           zapis plików JSON pamięci bota (atomowo, odporny na uszkodzony plik)
-  text.py              normalizacja tekstu pod dopasowania (polskie znaki, zero-width, fullwidth)
-  responder.py         generowanie odpowiedzi: wybór persony, kontrola, ponowienie, fallback
-  config.py            parsowanie bot.conf / ai.conf / channels.conf / api_keys.conf
-  irc_client.py        klient IRC (stdlib socket/ssl), WHOIS, NAMES, INVITE/KICK, dzielenie po bajtach
-  safety/
-    input_guards.py    injection, kryzys, wykrywanie wieku <18
-    reply_guards.py    kontrola odpowiedzi modelu + korekty + linie awaryjne w roli
-    rate_limit.py      limiter z przesuwanym oknem
-  ai/
-    prompts.py         tożsamość, persony (pełna / wyciszona), zasady, zaczepki
-    conversation.py    bufor rozmowy -> wiadomości chat (role user/assistant), sprzątanie odpowiedzi
-    http.py            minimalny klient HTTP/JSON
-    base.py            wspólny backend OpenAI-compatible
-    openrouter.py      backend OpenRouter (health-check przez /key)
-    llamacpp.py        backend llama.cpp (fallback na serwowany model)
-tests/                 testy jednostkowe (unittest)
-```
-
 ## Testy
 
 ```
