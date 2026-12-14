@@ -4,7 +4,7 @@ Bot IRC do rozmów (tylko czat). Wzorowany na `bible-bot-python` / `quiz-bot-pyt
 
 ## Wymagania
 
-- Python 3.9+ (tylko stdlib — bez zewnętrznych zależności)
+- Python 3.10+ (tylko stdlib — bez zewnętrznych zależności)
 - Jeden backend AI:
   - **OpenRouter** (domyślnie; `backend = openrouter` w `ai.conf`, klucz w `api_keys.conf`), lub
   - **lokalny llama.cpp** (`backend = llamacpp` w `ai.conf`, serwer `llama serve`, np. model `gemma-4-e4b` na `http://127.0.0.1:8080/v1`)
