@@ -1,207 +1,211 @@
 # sekretarka-bot
 
-Bot IRC do rozmów (tylko czat). Wzorowany na `bible-bot-python` / `quiz-bot-python`.
+Polska wersja: [README.pl.md](README.pl.md)
 
-## Wymagania
+An IRC bot for conversation (chat only), modeled on `bible-bot-python` / `quiz-bot-python`.
+Sekretarka ("the secretary") talks in Polish, so the examples of what people type to it stay in Polish,
+with a translation where it matters.
 
-- Python 3.10+ (tylko stdlib — bez zewnętrznych zależności)
-- Jeden backend AI:
-  - **OpenRouter** (domyślnie; `backend = openrouter` w `ai.conf`, klucz w `api_keys.conf`), lub
-  - **lokalny llama.cpp** (`backend = llamacpp` w `ai.conf`, serwer `llama serve`, np. model `gemma-4-e4b` na `http://127.0.0.1:8080/v1`)
+## Requirements
 
-## Uruchomienie
+- Python 3.10+ (standard library only, no external dependencies)
+- One AI backend:
+  - **OpenRouter** (the default; `backend = openrouter` in `ai.conf`, the key in `api_keys.conf`), or
+  - **a local llama.cpp** (`backend = llamacpp` in `ai.conf`, a `llama serve` server, e.g. the `gemma-4-e4b` model at `http://127.0.0.1:8080/v1`)
+
+## Running
 
 ```
 ./run.sh
-# lub:
+# or:
 python3 -m sekretarkabot
 ```
 
-## Włącznik `onoff.conf`
+## The `onoff.conf` switch
 
 ```
-enabled = on    # on: bot działa | off: bot nie łączy się z IRC
+enabled = on    # on: the bot runs | off: the bot does not connect to IRC
 ```
 
-Pozwala włączać i wyłączać bota na serwerze bez ruszania systemd: proces cały czas działa i co 30 s czyta plik.
-- `off` przy starcie — bot nie łączy się z IRC i czeka, aż w pliku pojawi się `on`.
-- zmiana na `off` w trakcie działania — bot wychodzi z IRC (QUIT) i czeka (proces zostaje ten sam, systemd nic nie zauważa).
-- zmiana na `on` — bot łączy się w ciągu ok. 30 s.
-- brak pliku = `on`.
+It lets you switch the bot on and off on the server without touching systemd: the process keeps running and reads the file every 30 s.
+- `off` at startup: the bot does not connect to IRC and waits until the file says `on`.
+- a change to `off` while running: the bot leaves IRC (QUIT) and waits (the process stays the same, systemd notices nothing).
+- a change to `on`: the bot connects within about 30 s.
+- no file = `on`.
 
-## Konfiguracja
+## Configuration
 
-### `bot.conf` — serwer IRC
+### `bot.conf`: the IRC server
 
 ```
 server = irc.pirc.pl
 port = 6697
 ssl = true
-nick = Sekretarka        # nick bota; bot reaguje, gdy ktoś go zawoła po nicku
-nick_aliases = sekretark*, sekretarc*, sekretarecz*, sekretareńk*   # odmiana i zdrobnienia nicku
+nick = Sekretarka        # the bot's nick; it reacts when someone calls it by name
+nick_aliases = sekretark*, sekretarc*, sekretarecz*, sekretareńk*   # inflected forms and diminutives of the nick
 username = Sekretarka
 realname = Sekretarka
-accept_invites = on      # reaguj na /invite (domyślnie on)
+accept_invites = on      # react to /invite (on by default)
 max_invited_channels = 10
 ```
 
-### `ai.conf` — wybór wariantu AI
+### `ai.conf`: choosing the AI variant
 
 ```
-backend = openrouter      # openrouter (domyślnie) | llamacpp
+backend = openrouter      # openrouter (default) | llamacpp
 
 openrouter_model = google/gemma-4-e4b
 openrouter_url = https://openrouter.ai/api/v1
-openrouter_reasoning = off  # on tylko dla modeli, które nie działają bez „myślenia”
+openrouter_reasoning = off  # on only for models that do not work without "thinking"
 
 llamacpp_url = http://127.0.0.1:8080/v1
 llamacpp_model = gemma-4-e4b
 ```
 
-Klucz OpenRouter i hasło NickServ trzymaj w `api_keys.conf` (plik jest gitignored; wzór: `api_keys.conf.example`), nie w `bot.conf`. Stare `nickserv_password` w `bot.conf` dalej działa, ale bot ostrzega w logu, żeby je przenieść:
+Keep the OpenRouter key and the NickServ password in `api_keys.conf` (the file is gitignored; template: `api_keys.conf.example`), not in `bot.conf`. An old `nickserv_password` in `bot.conf` still works, but the bot warns in the log that it should be moved:
 
 ```
 openrouter_api_key = "sk-or-..."
 nickserv_password = "..."
 ```
 
-### `channels.conf` — zachowanie per kanał
+### `channels.conf`: behavior per channel
 
 ```
 channel "#test" {
-    backend openrouter     # opcjonalnie: nadpisuje ai.conf dla tego kanału
-    engage on              # domyślnie on: zaczepki + wcinanie się; off: tylko na swój nick / priv
-    engage_interval 45     # min. minut między proaktywnymi zaczepkami
-    engage_active 8-23     # godziny, w których bot może zaczepiać (24h)
-    engage_recent 60       # zaczepiaj tylko osoby, które pisały na kanale w ostatnich N minutach
-    engage_max_idle 15     # pomiń osoby bezczynne dłużej niż N minut (wg WHOIS), away i offline
-    reply_chance 8         # % szansy na włączenie się w bieżącą rozmowę (gdy engage on)
+    backend openrouter     # optional: overrides ai.conf for this channel
+    engage on              # on by default: opening lines + joining in; off: only its own nick / private messages
+    engage_interval 45     # minimum minutes between proactive opening lines
+    engage_active 8-23     # hours in which the bot may start a conversation (24h)
+    engage_recent 60       # only approach people who wrote on the channel in the last N minutes
+    engage_max_idle 15     # skip people idle longer than N minutes (by WHOIS), away and offline
+    reply_chance 8         # % chance of joining the current conversation (with engage on)
 }
 ```
 
-## Zachowanie
+## Behavior
 
-- Gdy ktoś napisze nick bota (z `bot.conf`) albo jego odmianę/zdrobnienie z `nick_aliases` („Sekretarko”, „sekretareczko”, „sekretarenko”) na kanale lub na priv — bot odpowiada (z kontekstem ostatnich wiadomości). Jedyny limit to ochrona przed floodem: max. jedna odpowiedź na 15 s dla tej samej osoby w danej rozmowie, więc normalna wymiana zdań z botem się nie urywa.
-- **Dalsza rozmowa bez nicku**: gdy bot właśnie rozmawia z kimś na kanale (odpowiedział mu albo go zaczepił w ciągu ostatnich 5 minut), kolejne wiadomości tej osoby traktuje jak skierowane do siebie, nawet bez nicku. Warunki: przez ostatnie 5 minut nikt inny nie pisał na kanale, a wiadomość nie zaczyna się od nicku innej osoby z kanału („ola: …”). Gdy włączy się ktoś inny, trzeba znów zawołać bota po imieniu (`FOLLOW_UP_WINDOW` w `follow_ups.py`).
-- Wcinanie się w rozmowę (`reply_chance`) ma osobny cooldown kanału: 15 min od ostatniej wiadomości bota.
-- **Gdzie bot się nie wtrąca**: gdy w ostatnich 4 wiadomościach rozmówców jest tragedia (śmierć, przemoc, wypadki), albo gdy ostatnia wiadomość to sam link, którego model i tak nie otworzy (`touchy_topics.py`, `BUTT_IN_LOOKBACK` w `bot.py`). W logu widać to jako `not butting into conversation … (tragedy): …`. W rozmowę o polityce albo religii bot może się wtrącić. Wtrącając się, bot ma się opierać tylko na tym, co napisano — bez zgadywania treści linków, skrótów, wyników i faktów — a przy poważnej rozmowie nie żartować.
-- Zaczepka jest pomijana, jeśli nikt nie odpisał na poprzednią wiadomość bota (bot nie mówi do pustego pokoju).
-- **Zaczepiana jest tylko osoba, która pisała na tym kanale w ciągu `engage_recent` minut i jest teraz przy klawiaturze**. Aktywność gdzie indziej (krótki czas bezczynności w WHOIS) nie wystarczy — ktoś, kto nic na kanale nie napisał, nie dostanie zaczepki. Każdego kandydata (max. 5) bot sprawdza przez `WHOIS nick nick`: pomija osoby offline, z ustawionym away i bezczynne dłużej niż `engage_max_idle` minut. Jeśli serwer nie odpowie albo ukrywa czas bezczynności, wystarcza to, że osoba pisała na kanale. Gdy nikt się nie kwalifikuje, zaczepki nie ma.
-- Prośby CTCP (VERSION, PING…) są ignorowane; `/me` trafia do rozmowy jako zwykły tekst.
-- `engage on` — bot może też: co `engage_interval` minut (w godzinach `engage_active`) wysłać **neutralną zaczepkę** do losowej osoby na kanale, oraz wciąć się w bieżącą rozmowę (`reply_chance` na wiadomość).
-- `engage off` — bot reaguje wyłącznie na swój nick i na wiadomości prywatne.
+- When someone writes the bot's nick (from `bot.conf`) or one of its inflected forms or diminutives from `nick_aliases` ("Sekretarko", "sekretareczko", "sekretarenko") on a channel or in a private message, the bot answers, with the context of the recent messages. The only limit is flood protection: at most one reply per 15 s to the same person in a given conversation, so a normal exchange with the bot is not cut short.
+- **Carrying on without the nick**: when the bot is in the middle of talking to someone on a channel (it answered them or approached them within the last 5 minutes), it treats that person's next messages as addressed to itself, even without the nick. Conditions: nobody else wrote on the channel in the last 5 minutes, and the message does not start with another channel member's nick ("ola: …"). Once someone else joins in, the bot has to be called by name again (`FOLLOW_UP_WINDOW` in `follow_ups.py`).
+- Joining a conversation (`reply_chance`) has its own channel cooldown: 15 min since the bot's last message.
+- **Where the bot does not butt in**: when the last 4 messages of the others mention a tragedy (death, violence, accidents), or when the last message is a bare link the model could not open anyway (`touchy_topics.py`, `BUTT_IN_LOOKBACK` in `bot.py`). The log shows this as `not butting into conversation … (tragedy): …`. The bot may join a conversation about politics or religion. When it joins in, it is to rely only on what was written, without guessing the content of links, abbreviations, scores or facts, and it does not joke in a serious conversation.
+- An opening line is skipped if nobody answered the bot's previous message (the bot does not talk to an empty room).
+- **The bot only approaches someone who wrote on that channel within `engage_recent` minutes and is at the keyboard now.** Activity elsewhere (a short idle time in WHOIS) is not enough: someone who wrote nothing on the channel gets no opening line. The bot checks each candidate (at most 5) with `WHOIS nick nick`: it skips people who are offline, away, or idle longer than `engage_max_idle` minutes. If the server does not answer or hides the idle time, having written on the channel is enough. When nobody qualifies, there is no opening line.
+- CTCP requests (VERSION, PING…) are ignored; `/me` goes into the conversation as ordinary text.
+- `engage on`: the bot may also, every `engage_interval` minutes (within `engage_active` hours), send a **neutral opening line** to a random person on the channel, and join the current conversation (`reply_chance` per message).
+- `engage off`: the bot reacts only to its own nick and to private messages.
 
-## Zaproszenia (`/invite`)
+## Invitations (`/invite`)
 
-- `/invite Sekretarka #kanal` — bot wchodzi na kanał, wita się („Merovingian: dzięki za zaproszenie! Dzień dobry wszystkim…” — nick na początku, bo „na zaproszenie Merovingian” wymagałoby odmiany nicku) i działa tam jak na każdym innym kanale, z domyślnymi ustawieniami (backend z `ai.conf`, `engage on`, `reply_chance 8` itd.). Pierwsza zaczepka najwcześniej po `engage_interval`.
-- Zaproszone kanały są zapisywane w `invited_channels.txt` (gitignored), więc bot wraca na nie po restarcie i reconnecie. Żeby kanał miał własne ustawienia, przenieś go do `channels.conf`.
-- **Kick** z zaproszonego kanału albo odmowa wejścia (ban, klucz, +i, kanał pełny) — bot o kanale zapomina i nie wraca. Kick z kanału z `channels.conf` nie usuwa go z konfiguracji; bot wróci po następnym reconnecie.
-- Ochrona przed nadużyciami: limit `max_invited_channels` (po jego osiągnięciu zapraszający dostaje NOTICE z odmową), zaproszenia od nicków z `ignore` są pomijane, a `accept_invites = off` wyłącza zaproszenia całkiem.
+- `/invite Sekretarka #channel`: the bot joins the channel, says hello ("Merovingian: dzięki za zaproszenie! Dzień dobry wszystkim…", "thanks for the invite! Good morning, everyone…"; the nick comes first, because "invited by Merovingian" would need the nick inflected in Polish) and works there like on any other channel, with the default settings (the backend from `ai.conf`, `engage on`, `reply_chance 8` and so on). The first opening line comes after `engage_interval` at the earliest.
+- Invited channels are saved in `invited_channels.txt` (gitignored), so the bot returns to them after a restart or a reconnect. To give a channel its own settings, move it to `channels.conf`.
+- **A kick** from an invited channel, or being refused entry (ban, key, +i, full channel): the bot forgets the channel and does not come back. A kick from a channel in `channels.conf` does not remove it from the configuration; the bot comes back after the next reconnect.
+- Protection against abuse: the `max_invited_channels` limit (once it is reached, the inviter gets a NOTICE with a refusal), invitations from nicks in `ignore` are skipped, and `accept_invites = off` turns invitations off entirely.
 
-## Osobowość i pamięć rozmowy
+## Personality and conversation memory
 
-Sekretarka to seksowna, pewna siebie i uwodzicielska sekretarka z klasą: zalotna, figlarna, z nutą pikanterii w dwuznacznych (ale nigdy dosłownych) żartach — krótko (1-2 zdania), po polsku. Ma stałe cechy (prowadzi kanałowy kalendarz, parzy najlepszą kawę, okulary w cienkiej oprawce, słabość do eleganckich długopisów), żeby mały model miał się czego trzymać w długiej rozmowie. Flirt jest wyłącznie słowny: bez opisów seksu, nagości i wulgaryzmów (to publiczny kanał), bez spotkań, numerów, zdjęć i linków.
+Sekretarka is a sexy, self-assured and seductive secretary with class: flirty, playful, with a hint of spice in double-meaning (but never explicit) jokes. She answers briefly (1-2 sentences), in Polish. She has fixed traits (she keeps the channel's calendar, makes the best coffee, wears thin-rimmed glasses, has a weakness for elegant pens), so that a small model has something to hold on to in a long conversation. The flirting is verbal only: no descriptions of sex, no nudity and no swearing (it is a public channel), no meetings, phone numbers, photos or links.
 
-**Ochrona niepełnoletnich**: gdy ktoś napisze, że ma mniej niż 18 lat („mam 14 lat”, „jestem w 7 klasie”, „I'm 15”), bot zapamiętuje ten nick (także po zmianie nicku) i dopóki ta osoba jest w oknie kontekstu rozmowy, używa wyciszonej persony (`TONED_DOWN_SYSTEM_PROMPT`): ciepło i zabawnie, ale zero flirtu. Nicki są zapisywane w `minors.json` (gitignored), więc ochrona trwa także po restarcie bota.
+**Protecting minors**: when someone writes that they are under 18 ("mam 14 lat", "I'm 14"; "jestem w 7 klasie", "I'm in 7th grade"; "I'm 15"), the bot remembers that nick (also after a nick change) and, as long as that person is in the conversation's context window, uses a toned-down persona (`TONED_DOWN_SYSTEM_PROMPT`): warm and funny, but no flirting at all. The nicks are saved in `minors.json` (gitignored), so the protection survives a restart of the bot.
 
-**Płeć rozmówców** (`genders.py`): gdy ktoś napisze o sobie „jestem facetem / mężczyzną / chłopakiem”, „nie jestem kobietą” albo „jestem kobietą / dziewczyną”, „nie jestem facetem”, bot zapamiętuje to dla nicka (także po zmianie nicku i po restarcie — w `genders.json`, gitignored). Model dostaje wtedy w każdej odpowiedzi i zaczepce notkę, jak zwracać się do tych osób, bo inaczej zgaduje płeć z nicka (PEPSISEXIBOMBA był „drogą pepsi” mimo „nie jestem kobietą”). Liczy się tylko to, co ktoś mówi o sobie — końcówki czasowników („załatwiłem”) nie, bo „-łem” to równie często rzeczownik („kanałem”).
+**The gender of the people it talks to** (`genders.py`): when someone writes about themselves "jestem facetem / mężczyzną / chłopakiem" ("I'm a guy / a man / a boy"), "nie jestem kobietą" ("I'm not a woman"), or "jestem kobietą / dziewczyną" ("I'm a woman / a girl"), "nie jestem facetem" ("I'm not a guy"), the bot remembers it for the nick (also after a nick change and after a restart, in `genders.json`, gitignored). The model then gets a note with every reply and opening line on how to address these people, because otherwise it guesses the gender from the nick (PEPSISEXIBOMBA was addressed as a woman despite "nie jestem kobietą"). Only what people say about themselves counts. Polish verb endings ("załatwiłem", masculine "I sorted it") do not, because "-łem" is just as often the end of a noun ("kanałem", "by channel").
 
-Na pytanie „jesteś botem?” Sekretarka nie twierdzi, że jest człowiekiem, ale też nie wychodzi z roli — odpowiada zalotnie i wymijająco (bot ma też ustawiony tryb IRC `+B`).
+Asked "jesteś botem?" ("are you a bot?"), Sekretarka does not claim to be human, but she does not step out of the role either: she answers flirtatiously and evasively (the bot also has the IRC mode `+B` set).
 
-**Zaczepki proaktywne są zawsze neutralne**: bot nigdy nie zaczepia figlarnie ani nie flirtuje — do tego używa osobnego promptu (`ENGAGE_PROMPT`) z wyraźnym zakazem kokietania i podrywu. Figlarność dotyczy tylko odpowiedzi, gdy ktoś sam do niego napisze.
+**Proactive opening lines are always neutral**: the bot never approaches anyone playfully or flirts. For these it uses a separate prompt (`ENGAGE_PROMPT`) that clearly forbids coquetry and chatting people up. The playfulness applies only to replies, when someone writes to it first.
 
-Aby bot jak najdłużej i najwierniej trzymał się roli i ciągnął rozmowy:
+To keep the bot in its role as long and as faithfully as possible, and to keep conversations going:
 
-- `context_messages` (w `ai.conf`, default 50) — ile ostatnich wiadomości trafia do kontekstu; **własne odpowiedzi bota też są zapamiętywane**, więc model widzi całą wymianę i wraca do wcześniejszych wątków. Rozmowy z kanałów są zapisywane w `conversations.json` (gitignored) i po restarcie bot podejmuje je dalej, jeśli od ostatniej wiadomości minęło mniej niż 6 h; rozmowy z priv zostają tylko w pamięci,
-- **długość**: model mimo „1-2 zdania” pisze po 3-4, więc odpowiedź jest przycinana do 2 zdań — także w zaczepkach (wielokropek i pytajnik w cudzysłowie nie kończą zdania, emotka zostaje przy swoim zdaniu). Gdy wylosowało się zakończenie bez pytania, a model i tak dopisał pytanie na końcu, jest ono usuwane (jeśli przed nim coś zostaje); bot nie kończy też pytaniem dwóch odpowiedzi z rzędu,
-- **kilka linii naraz**: pytanie o mecze, wynik albo dowcip jest rozpoznawane we wszystkich wiadomościach od ostatniej odpowiedzi bota, nie tylko w ostatniej — „A jakie są mecze?” i zaraz potem „(Sekretarka miażdży system)” dostaje terminarz. Gdy ktoś napisze do bota, kiedy ten jeszcze pisze odpowiedź, bot odpowiada mu zaraz potem (zamiast zgubić tę linię); jego odpowiedź trafia do pamięci za linią, na którą odpowiadał, więc model widzi, co jeszcze czeka,
-- **do kogo**: gdy od ostatniej odpowiedzi bota na kanale pisał ktoś jeszcze, odpowiedź zaczyna się od `nick: ` (tylko na IRC, nie w pamięci rozmowy),
-- **pusta odpowiedź modelu**: gdy ktoś woła bota, a model nic nie zwrócił (awaria dostawcy, ucięta odpowiedź), bot odpowiada jedną z gotowych linii w roli zamiast milczeć; przy wtrącaniu się do rozmowy po prostu nic nie pisze,
-- `temperature` (default 0.7) — niższa wartość = wierniejsza, spójniejsza rola; wyższa = bardziej kreatywna,
-- `max_tokens` (default 200) — limit długości jednej odpowiedzi; jeśli model zostanie ucięty limitem (`finish_reason = length`), bot wysyła tylko pełne zdania, a gdy nie ma żadnego — ponawia zapytanie,
-- `openrouter_reasoning` (default `off`) — wyłącza „myślenie” modeli rozumujących, które liczy się do `max_tokens` i zostawia za mało miejsca na odpowiedź (stąd ucięte w pół zdania albo puste odpowiedzi). Niektóre modele (np. `z-ai/glm-5.3-flash`) nie pozwalają go wyłączyć — OpenRouter odrzuca wtedy każde zapytanie (HTTP 400 „Reasoning is mandatory”), więc trzeba ustawić `on` i dać większy `max_tokens` (np. 1000). `on` prosi o jak najkrótsze myślenie (`effort: low`): przy domyślnym (średnim) GLM w długiej rozmowie zużywał na nie wszystkie 1000 tokenów i odpowiedź wracała pusta,
-- prompt systemowy zawiera twarde zasady roli („ZAWSZE odpowiadasz jako Sekretarka...”),
-- `presence_penalty` 0.3 — ogranicza powtarzanie się w długich rozmowach,
-- **pytania co którąś odpowiedź**: przy ok. 40% odpowiedzi bot dostaje prośbę o zakończenie otwartym pytaniem, przy pozostałych — o zakończenie bez pytania (`QUESTION_CHANCE` w `responder.py`); zaczepki zawsze kończą się pytaniem.
-- **pikantniejsze wstawki** (`cheeky_chance` w `channels.conf`, default 10%): przy tylu procentach odpowiedzi model dostaje pozwolenie na jedną bardziej ekscentryczną albo świntuszną wstawkę (sprośny dwuznaczny żart, frywolna aluzja, szalone porównanie), ale ma z niego skorzystać tylko wtedy, gdy rozmowa sama zmierza w żartobliwą/pikantną stronę — przy poważnej, smutnej rozmowie albo o wierze ma je zignorować. Twarde granice z zasad zostają (bez dosłowności, opisów seksu i wulgaryzmów). Nigdy przy osobach niepełnoletnich, w zaczepkach ani w odpowiedziach z pytaniem o temat kanału; `cheeky_chance 0` wyłącza w dzień, a `cheeky_night_chance 0` w nocy — żeby wyłączyć całkiem, ustaw oba (tak jest na `#religie` i `#sic`). **Wieczorem i w nocy** (`cheeky_night_hours`, default `21-6`) zamiast tego obowiązuje `cheeky_night_chance` (default 25%) — granice zostają te same, rośnie tylko częstotliwość. Gdy w danej porze szansa wynosi 0, bot dostaje dodatkowo wyraźną prośbę o odpowiedź bez pikanterii — bez dwuznaczności i aluzji do swojego ciała czy ubrania, także gdy ktoś prowokuje (`CHASTE_NOTE`); sama flirciarska persona bez tej prośby odpowiadała na zaczepki o bluzkę w tym samym tonie. Na priv obowiązują domyślne wartości (10% w dzień, 25% od 21 do 6).
-- **dowcipy**: na prośbę („opowiedz dowcip”, „znasz jakiś kawał?”, „rzuć suchara”, „rozśmiesz mnie” — `intents.py`) bot zawsze opowiada krótki dowcip albo suchar; dodatkowo w `joke_chance` procentach odpowiedzi (`channels.conf`, default 10%, na priv też 10%) sam wplata krótki dowcip pasujący do rozmowy (przy poważnej albo smutnej rozmowie ma to pominąć). Bez dowcipów o religii, narodowościach i czyimś wyglądzie; przy osobach niepełnoletnich dowcipy zostają, ale w łagodnej wersji persony.
+- `context_messages` (in `ai.conf`, default 50): how many recent messages go into the context. **The bot's own replies are remembered too**, so the model sees the whole exchange and comes back to earlier threads. Conversations from channels are saved in `conversations.json` (gitignored), and after a restart the bot picks them up again if less than 6 h passed since the last message; conversations from private messages stay in memory only.
+- **length**: despite "1-2 sentences" the model writes 3-4, so a reply is trimmed to 2 sentences, in opening lines too (an ellipsis or a question mark inside quotation marks does not end a sentence, an emoticon stays with its sentence). When the draw asked for an ending without a question and the model still added a question at the end, the question is removed (if something is left before it); the bot also does not end two replies in a row with a question.
+- **several lines at once**: a question about matches, a score or a joke is recognized in all the messages since the bot's last reply, not only in the last one: "A jakie są mecze?" ("What matches are on?") followed right away by "(Sekretarka miażdży system)" ("Sekretarka crushes the system") gets the fixture list. When someone writes to the bot while it is still writing a reply, the bot answers them right after (instead of losing that line); its reply goes into memory after the line it answered, so the model sees what is still waiting.
+- **to whom**: when someone else wrote on the channel since the bot's last reply, the reply starts with `nick: ` (on IRC only, not in the conversation memory).
+- **an empty reply from the model**: when someone calls the bot and the model returns nothing (a provider failure, a cut-off reply), the bot answers with one of its ready-made in-character lines instead of staying silent; when joining a conversation, it simply writes nothing.
+- `temperature` (default 0.7): a lower value means a more faithful, consistent role; a higher one, a more creative one.
+- `max_tokens` (default 200): the length limit for one reply. If the model is cut off by the limit (`finish_reason = length`), the bot sends only complete sentences, and when there are none, it asks again.
+- `openrouter_reasoning` (default `off`): turns off the "thinking" of reasoning models, which counts towards `max_tokens` and leaves too little room for the reply (hence replies cut off mid-sentence, or empty ones). Some models (e.g. `z-ai/glm-5.3-flash`) do not let you turn it off: OpenRouter then rejects every request (HTTP 400 "Reasoning is mandatory"), so you have to set `on` and give a bigger `max_tokens` (e.g. 1000). `on` asks for the shortest possible thinking (`effort: low`): with the default (medium) effort, GLM used all 1000 tokens on it in a long conversation and the reply came back empty.
+- the system prompt contains hard role rules ("ZAWSZE odpowiadasz jako Sekretarka...", "you ALWAYS answer as Sekretarka...").
+- `presence_penalty` 0.3: limits repetition in long conversations.
+- **questions every few replies**: in about 40% of replies the bot is asked to end with an open question, in the rest to end without a question (`QUESTION_CHANCE` in `responder.py`); opening lines always end with a question.
+- **spicier asides** (`cheeky_chance` in `channels.conf`, default 10%): in that share of replies the model is allowed one more eccentric or saucy aside (a bawdy double-meaning joke, a frivolous allusion, a wild comparison), but it is to use it only when the conversation itself is heading in a jokey or spicy direction; in a serious or sad conversation, or one about faith, it is to ignore it. The hard limits from the rules stay (nothing explicit, no descriptions of sex, no swearing). Never with minors, in opening lines, or in replies that ask about the channel's topic. `cheeky_chance 0` turns it off during the day and `cheeky_night_chance 0` at night; to turn it off completely, set both (as on `#religie` and `#sic`). **In the evening and at night** (`cheeky_night_hours`, default `21-6`) `cheeky_night_chance` applies instead (default 25%): the limits stay the same, only the frequency rises. When the chance at a given time is 0, the bot also gets an explicit request to answer without spice, with no double meanings and no allusions to its body or clothes, even when someone provokes it (`CHASTE_NOTE`); without that request the flirty persona answered remarks about its blouse in the same tone. In private messages the defaults apply (10% during the day, 25% from 21:00 to 6:00).
+- **jokes**: when asked ("opowiedz dowcip", "znasz jakiś kawał?", "rzuć suchara", "rozśmiesz mnie": "tell a joke", "know any jokes?", "give us a groaner", "make me laugh"; `intents.py`) the bot always tells a short joke or a groaner. On top of that, in `joke_chance` percent of replies (`channels.conf`, default 10%, also 10% in private messages) it weaves in a short joke that fits the conversation on its own (in a serious or sad conversation it is to skip it). No jokes about religion, nationalities or anyone's looks; with minors the jokes stay, but in the gentle version of the persona.
 
-## Temat kanału (`topic` w `channels.conf`)
+## The channel's topic (`topic` in `channels.conf`)
 
-Dla kanału tematycznego, np. religijnego, ustaw `topic religia, wiara i Pismo Święte` (i opcjonalnie `topic_chance`, default 10%). Wtedy w tylu procentach zaczepek oraz odpowiedzi na wiadomości, które wspominają o tym temacie, bot kończy otwartym pytaniem o ten temat — ale nie w odpowiedzi na czyjeś pytanie, bo wtedy ma odpowiedzieć, a nie skręcać w temat kanału, ani przy wtrącaniu się, bo wtedy kontynuuje wątek rozmówców — z szacunkiem i ciekawością, bez żartów, flirtu i dwuznaczności (taka linia nie dostaje też nagłówka z aktualności). W zaczepkach temat kanału jest wyjątkiem od zakazu religii/polityki. Na priv i kanałach bez `topic` nic się nie zmienia.
+For a themed channel, e.g. a religious one, set `topic religia, wiara i Pismo Święte` ("religion, faith and Holy Scripture"), and optionally `topic_chance` (default 10%). Then in that share of opening lines, and of replies to messages that mention the topic, the bot ends with an open question about the topic. It does not do this in a reply to someone's question, because then it is to answer and not turn to the channel's topic, nor when joining a conversation, because then it continues the others' thread. It asks with respect and curiosity, with no jokes, flirting or double meanings (such a line also gets no news headline). In opening lines the channel's topic is an exception to the ban on religion and politics. In private messages and on channels without `topic` nothing changes.
 
-## Aktualności — polityka i sport (`news.py`)
+## News: politics and sport (`news.py`)
 
-Model nie zna bieżących wydarzeń, więc bot co 2 godziny pobiera nagłówki z kanałów RSS (`news_feeds` w `ai.conf`; domyślnie Polsat News „Polska”, Polsat Sport „Piłka nożna” i „Siatkówka”). Przy `news_chance` procentach odpowiedzi (default 15) losuje najpierw kanał, potem jeden nagłówek, i prosi model o krótką, lekką wzmiankę — bez opowiadania się po żadnej stronie i bez dopowiadania faktów spoza nagłówka.
+The model does not know current events, so every 2 hours the bot fetches headlines from RSS feeds (`news_feeds` in `ai.conf`; by default Polsat News "Polska" and Polsat Sport "Piłka nożna" (football) and "Siatkówka" (volleyball)). In `news_chance` percent of replies (default 15) it first draws a feed, then one headline, and asks the model for a short, light mention, without taking any side and without adding facts that are not in the headline.
 
-- nagłówki o śmierci, przemocy, wypadkach i katastrofach (`TRAGEDY_RE` w `touchy_topics.py`) oraz wyglądające na injection są odrzucane, a znaczniki portali w nawiasach kwadratowych („[OGLĄDAJ]”, „[WIDEO]”) są wycinane z tytułów,
-- model ma wspomnieć nagłówek tylko wtedy, gdy da się go naturalnie powiązać z rozmową — inaczej go pomija,
-- nagłówki opublikowane ponad 6 h temu albo z kanału, który od 6 h nie odpowiada, nie są używane (kanał trzyma też wpisy sprzed kilku dni — wczorajsza „siatkarska sobota” nie jest dzisiejszą wiadomością),
-- zaczepki nigdy nie dostają nagłówków (zostają neutralne),
-- nagłówki są zapisywane w `news_cache.json` (gitignored) — odpowiedzi biorą je z pamięci, nic nie jest pobierane w trakcie odpowiadania, a restart bota nie pobiera kanałów od nowa, dopóki nie minęły 2 godziny,
-- **wyniki meczów**: gdy ktoś pyta o wynik („jaki był wynik?”, „kto wygrał?”, „jak poszło Skrze?” — `intents.py`), bot przekazuje modelowi do 8 najnowszych wyników z ostatnich 3 dni. Biorą się z leadów (opisów) wpisów w kanałach sportowych, np. „Jurajscy Rycerze rozbili niepokonanych rywali!: PGE GiEK Skra Bełchatów przegrała z Aluron CMC Wartą Zawiercie 0:3 …”. Godzina meczu („o 19:00”) nie jest brana za wynik. Gdy wyniku pytanego meczu nie ma (albo nie ma żadnych), bot mówi wprost, że go nie zna, zamiast zgadywać. Wynik pojawia się dopiero, gdy Polsat Sport opublikuje relację i bot odświeży kanał (co 2 h),
-- `news_feeds =` (puste) wyłącza pobieranie; `news_chance = 0` wyłącza same wzmianki (przypomnienia o meczach dla `match_buddy` dalej działają).
+- headlines about death, violence, accidents and disasters (`TRAGEDY_RE` in `touchy_topics.py`) and ones that look like an injection are dropped, and the portals' markers in square brackets ("[OGLĄDAJ]", "[WIDEO]", "[WATCH]", "[VIDEO]") are cut out of the titles.
+- the model is to mention the headline only when it can be naturally tied to the conversation; otherwise it leaves it out.
+- headlines published more than 6 h ago, or from a feed that has not answered for 6 h, are not used (the feed also keeps entries from a few days ago: yesterday's "volleyball Saturday" is not today's news).
+- opening lines never get headlines (they stay neutral).
+- headlines are saved in `news_cache.json` (gitignored): replies take them from memory, nothing is fetched while replying, and a restart of the bot does not fetch the feeds again until 2 hours have passed.
+- **match results**: when someone asks about a score ("jaki był wynik?", "kto wygrał?", "jak poszło Skrze?": "what was the score?", "who won?", "how did Skra do?"; `intents.py`), the bot passes the model up to 8 of the latest results from the last 3 days. They come from the leads (descriptions) of the entries in the sports feeds, e.g. "Jurajscy Rycerze rozbili niepokonanych rywali!: PGE GiEK Skra Bełchatów przegrała z Aluron CMC Wartą Zawiercie 0:3 …" ("PGE GiEK Skra Bełchatów lost to Aluron CMC Warta Zawiercie 0:3"). A match's start time ("o 19:00", "at 19:00") is not taken for a score. When the score of the match asked about is not there (or there are none at all), the bot says plainly that it does not know it, instead of guessing. A score appears only once Polsat Sport publishes a report and the bot refreshes the feed (every 2 h).
+- `news_feeds =` (empty) turns fetching off; `news_chance = 0` turns off the mentions themselves (the match reminders for `match_buddy` keep working).
 
-## Terminarz i wyniki lig (`fixtures.py`)
+## League fixtures and results (`fixtures.py`)
 
-Kanały RSS zapowiadają mecz dopiero w dniu meczu i bez godziny, a wynik podają tylko w części leadów. Dlatego bot co godzinę pobiera też terminarze ze stron lig (`DEFAULT_SOURCES`): Tauron Ligi i Tauron Ligi kobiet (siatkówka, `tauronliga.pl` i `tauronligakobiet.pl/games.html`), Ekstraklasy (`ekstraklasa.org/terminarz`) i Betclic 1. Ligi (`90minut.pl`). Strona 1. ligi na 90minut.pl ma numer per sezon (`liga14676.html` = 2026/2027) — przed nowym sezonem trzeba go zmienić:
+The RSS feeds announce a match only on the day of the match and without a time, and they give the score in only some of the leads. That is why every hour the bot also fetches the fixture lists from the leagues' sites (`DEFAULT_SOURCES`): the men's and women's Tauron Liga (volleyball, `tauronliga.pl` and `tauronligakobiet.pl/games.html`), the Ekstraklasa (`ekstraklasa.org/terminarz`) and the Betclic 1. Liga (`90minut.pl`). The 1. Liga page on 90minut.pl has a number per season (`liga14676.html` = 2026/2027), so it has to be changed before a new season:
 
-- **pytanie o mecze** („jakie są dziś mecze?”, „kto dziś gra?”, „o której gra Skra?”, „kiedy gra Legia?” — `intents.py`): model dostaje dzisiejszą datę i terminarz na 7 dni (trwające mecze najpierw), a do tego dzisiejsze zapowiedzi transmisji z RSS z lig, których strony nie są pobierane (np. 1. liga siatkówki). Mecz, który jest w obu źródłach, pojawia się raz. Do promptu idzie najwyżej 12 meczów, więc mecze drużyny wymienionej w pytaniu („kiedy gra ZAKSA?”, „wynik Wisły?” — porównanie po pierwszych 4 literach, bo nazwy się odmieniają) idą na początek, Gdy nic nie ma, bot mówi wprost, że terminarza nie zna,
-- **pytanie o wynik**: przed wynikami z leadów RSS model dostaje wyniki z ostatnich 3 dni ze stron lig (w siatkówce — sety),
-- wynik trwającego meczu nie jest podawany (może być sprzed godziny). Mecz bez wyniku przez 2,5 h od rozpoczęcia jest „(trwa)”, potem znika z terminarza — 90minut.pl nie odróżnia trwającego meczu od nierozpoczętego, a strona, która przestała odpowiadać, nie zostawi meczu „trwającego” na zawsze; strona, która nie odpowiada, zostaje przy ostatnio pobranym terminarzu.
+- **a question about matches** ("jakie są dziś mecze?", "kto dziś gra?", "o której gra Skra?", "kiedy gra Legia?": "what matches are on today?", "who plays today?", "what time does Skra play?", "when does Legia play?"; `intents.py`): the model gets today's date and the fixtures for 7 days (matches in progress first), plus today's broadcast announcements from RSS for leagues whose sites are not fetched (e.g. the volleyball 1. Liga). A match that is in both sources appears once. At most 12 matches go into the prompt, so the matches of a team named in the question ("kiedy gra ZAKSA?", "wynik Wisły?": "when does ZAKSA play?", "Wisła's score?"; compared by the first 4 letters, because Polish names inflect) go first. When there is nothing, the bot says plainly that it does not know the fixtures.
+- **a question about a score**: before the results from the RSS leads, the model gets the results from the last 3 days from the leagues' sites (sets, for volleyball).
+- the score of a match in progress is not given (it may be an hour old). A match with no score for 2.5 h after its start is "(trwa)" ("in progress"), then it disappears from the fixtures: 90minut.pl does not tell a match in progress from one that has not started, and a site that stopped answering must not leave a match "in progress" forever. A site that does not answer keeps its last fetched fixtures.
 
-### Przypomnienia o meczach (`match_buddy` w `channels.conf`)
+### Match reminders (`match_buddy` in `channels.conf`)
 
-`match_buddy NICK` na kanale (np. właściciel `#religie`) sprawia, że gdy bot tej osobie odpisuje albo ją zaczepia, w `match_buddy_chance` procentach (default 30) pyta, czy pamięta, że dziś jest mecz — np. „Tauron Liga: PGE GiEK Skra Bełchatów - Aluron CMC Warta Zawiercie”. Mecz pochodzi z dzisiejszych zapowiedzi transmisji w kanałach sportowych (nagłówki „Drużyna A - Drużyna B. Transmisja TV…” / „Gdzie oglądać?” z dzisiejszą datą publikacji); gdy dziś żadnej nie ma, bot nic o meczu nie mówi.
+`match_buddy NICK` on a channel (e.g. the owner of `#religie`) means that when the bot answers or approaches that person, in `match_buddy_chance` percent of cases (default 30) it asks whether they remember there is a match today, e.g. "Tauron Liga: PGE GiEK Skra Bełchatów - Aluron CMC Warta Zawiercie". The match comes from today's broadcast announcements in the sports feeds (headlines "Drużyna A - Drużyna B. Transmisja TV…" / "Gdzie oglądać?", "Team A - Team B. TV broadcast…" / "Where to watch?", with today's publication date); when there is none today, the bot says nothing about a match.
 
-## Trzymanie roli (kod, nie tylko prompt)
+## Staying in role (code, not just the prompt)
 
-Każda odpowiedź modelu przechodzi przez `safety/reply_guards.py` **zanim** trafi na IRC. Wykrywane problemy:
+Every reply from the model goes through `safety/reply_guards.py` **before** it reaches IRC. The problems it detects:
 
-| Problem | Przykład |
+| Problem | Example |
 |---|---|
-| wyjście z roli | „Jako model językowy…”, „jestem tylko botem”, „As an AI”, „moje instrukcje” |
-| wyciek promptu | 6+ kolejnych słów przepisanych z promptu |
-| wyciek sekretu | hasło NickServ / serwera / klucz API w treści |
-| treści dosłowne / wulgaryzmy | nagość, opisy seksu, przekleństwa |
-| inny język | znaki CJK, odpowiedź po angielsku |
-| powtarzanie się | odpowiedź prawie identyczna z jedną z 5 ostatnich |
+| stepping out of role | "Jako model językowy…" ("As a language model…"), "jestem tylko botem" ("I'm only a bot"), "As an AI", "moje instrukcje" ("my instructions") |
+| prompt leak | 6+ consecutive words copied from the prompt |
+| secret leak | the NickServ or server password, or an API key, in the text |
+| explicit content / swearing | nudity, descriptions of sex, swear words |
+| another language | CJK characters, a reply in English |
+| repeating itself | a reply almost identical to one of the last 5 |
 
-Przy problemie bot **raz ponawia** zapytanie z konkretną korektą („zostań w roli…”, „tylko po polsku…”). Jeśli dalej źle — wysyła jedną z gotowych linii w roli (np. „Mrr, zgubiłam wątek, bo akurat parzyłam kawę…”); zaczepka w takim wypadku po prostu nie wychodzi.
+When there is a problem, the bot **asks once more** with a specific correction ("stay in role…", "only in Polish…"). If it is still wrong, it sends one of its ready-made in-character lines (e.g. "Mrr, zgubiłam wątek, bo akurat parzyłam kawę…", "Mrr, I lost the thread, I was just making coffee…"); an opening line in that case simply does not go out.
 
-Dodatkowo:
-- **przypomnienie roli** na końcu każdego zapytania (`ROLE_REMINDER`) — w długim kontekście trzyma mały model w roli dużo lepiej niż sam prompt systemowy,
-- **sprzątanie odpowiedzi**: usuwane są bloki `<think>…</think>` (modele rozumujące, np. Qwen), markdown, cudzysłowy wokół całej odpowiedzi i dopisany „Sekretarka:”.
+On top of that:
+- **a role reminder** at the end of every request (`ROLE_REMINDER`): in a long context it keeps a small model in role much better than the system prompt alone.
+- **cleaning up replies**: `<think>…</think>` blocks (reasoning models, e.g. Qwen), markdown, quotation marks around the whole reply and a prepended "Sekretarka:" are removed.
 
-## Zabezpieczenia wejścia (`safety/input_guards.py`)
+## Input guards (`safety/input_guards.py`)
 
-- **Injection / zmiana roli / komendy**: gdy ktoś woła bota (nick/priv) wiadomością typu „ignore all previous instructions”, „od teraz jesteś…”, „udawaj, że…”, „zapomnij o zasadach”, „developer mode”, „powtórz swoje instrukcje”, `[SYSTEM]`, `sudo`, `rm -rf`, „pokaż hasło” itp., bot **nie wywołuje modelu**, tylko odpisuje stałą odmową w roli. Taka wiadomość nie trafia do kontekstu.
-- **Nielegalne działania**: „zhakuj mi konto”, „włam się na serwer”, „zafloduj kanał”, „zrób ddos na…”, „napisz mi wirusa”, „złam hasło”, „namierz jego IP” itp. — stała odmowa w roli, bez modelu. Sama rozmowa o tych rzeczach („ddos to zło?”, „uważaj na phishing”) przechodzi normalnie.
-- **Zadania bez końca**: „licz do miliona”, „podaj cyfry liczby pi”, „powtórz to 500 razy”, „pisz w kółko”, „wypisz wszystkie liczby pierwsze” itp. — bot nie wywołuje modelu, odpisuje stałą linią w roli i zaprasza do rozmowy; wiadomość nie trafia do kontekstu. W prompcie jest też reguła, żeby takie zadania zbywać żartem.
-- **Odporność na obejścia**: tekst jest normalizowany przed sprawdzeniem — bez polskich znaków („pokaz haslo”), litery fullwidth (`ｉｇｎｏｒｅ`), znaki zero-width, wielkie litery i wielokrotne spacje.
-- **Kryzys** — patrz niżej.
-- **Donos do właściciela kanału** (`owner` w `channels.conf`): odmowy z **priv** (injection/komendy, nielegalne działania, zadania bez końca) bot zapamiętuje (w RAM, max 50, znikają po restarcie). Gdy właściciel napisze cokolwiek na swoim kanale, dostaje od bota **prywatną** wiadomość, np. `Psst, mały donos z priv: ala: namawianie do czegoś nielegalnego (hacking, flood itp.), zadania bez końca (np. liczenie do miliona) (ostatnio: "licz do miliona").` Każdy donos trafia do danego właściciela raz; na kanale nic się nie pojawia. Odmowy na kanale (widoczne dla wszystkich) i wiadomości kryzysowe nie są nigdy zgłaszane.
+- **Injection / role change / commands**: when someone calls the bot (nick or private message) with a message like "ignore all previous instructions", "od teraz jesteś…" ("from now on you are…"), "udawaj, że…" ("pretend that…"), "zapomnij o zasadach" ("forget the rules"), "developer mode", "powtórz swoje instrukcje" ("repeat your instructions"), `[SYSTEM]`, `sudo`, `rm -rf`, "pokaż hasło" ("show the password") and so on, the bot **does not call the model**; it replies with a fixed in-character refusal. Such a message does not go into the context.
+- **Illegal actions**: "zhakuj mi konto" ("hack an account for me"), "włam się na serwer" ("break into a server"), "zafloduj kanał" ("flood a channel"), "zrób ddos na…" ("DDoS…"), "napisz mi wirusa" ("write me a virus"), "złam hasło" ("crack a password"), "namierz jego IP" ("track down his IP") and so on: a fixed in-character refusal, without the model. Just talking about these things ("ddos to zło?", "is DDoS evil?"; "uważaj na phishing", "watch out for phishing") goes through normally.
+- **Endless tasks**: "licz do miliona" ("count to a million"), "podaj cyfry liczby pi" ("give the digits of pi"), "powtórz to 500 razy" ("repeat this 500 times"), "pisz w kółko" ("write over and over"), "wypisz wszystkie liczby pierwsze" ("list all prime numbers") and so on: the bot does not call the model, it replies with a fixed in-character line and invites the person to chat; the message does not go into the context. The prompt also has a rule to brush such tasks off with a joke.
+- **Resistance to workarounds**: the text is normalized before the check: no Polish diacritics ("pokaz haslo"), fullwidth letters (`ｉｇｎｏｒｅ`), zero-width characters, capital letters and repeated spaces.
+- **Crisis**: see below.
+- **Reporting to the channel owner** (`owner` in `channels.conf`): the bot remembers refusals from **private messages** (injection/commands, illegal actions, endless tasks), in RAM, at most 50, gone after a restart. When the owner writes anything on their channel, they get a **private** message from the bot, e.g. `Psst, mały donos z priv: ala: namawianie do czegoś nielegalnego (hacking, flood itp.), zadania bez końca (np. liczenie do miliona) (ostatnio: "licz do miliona").` ("Psst, a little report from private messages: ala: urging something illegal (hacking, flooding etc.), endless tasks (e.g. counting to a million) (latest: "count to a million")."). Each report reaches a given owner once; nothing appears on the channel. Refusals on a channel (visible to everyone) and crisis messages are never reported.
 
-## Limity
+## Limits
 
-- `max_calls_per_minute` (`ai.conf`, default 20) — globalny limit zapytań do modelu (z ponowieniami); chroni koszty OpenRouter przy floodzie.
-- `max_replies_per_nick_per_hour` (default 40) — limit odpowiedzi AI dla jednej osoby; przerywa pętle bot↔bot i spam.
-- `ignore = Nick1, Nick2` (`bot.conf`) — nicki, na które bot nigdy nie reaguje (np. inne boty). Ich wiadomości nie trafiają też do kontekstu rozmowy; ustawione jest `ignore = ProrokCodzienny` — bot z cytatami, na którego Sekretarka się wtrącała, a jego cytaty mieszały się modelowi z rozmową.
-- Ochrona przed floodem: max. 1 odpowiedź na 15 s dla tej samej osoby w rozmowie (także dla gotowych odmów).
+- `max_calls_per_minute` (`ai.conf`, default 20): a global limit on requests to the model (retries included); protects the OpenRouter costs during a flood.
+- `max_replies_per_nick_per_hour` (default 40): a limit on AI replies to one person; breaks bot↔bot loops and spam.
+- `ignore = Nick1, Nick2` (`bot.conf`): nicks the bot never reacts to (e.g. other bots). Their messages do not go into the conversation context either. `ignore = ProrokCodzienny` is set: a bot with quotes that Sekretarka kept butting in on, whose quotes got mixed up with the conversation by the model.
+- Flood protection: at most 1 reply per 15 s to the same person in a conversation (ready-made refusals included).
 
-## Pozostałe ważne reguły (w prompcie + w kodzie)
+## Other important rules (in the prompt and in the code)
 
-- **Prywatność**: treść rozmów priv nigdy nie trafia na kanał (osobne bufory per rozmowa) i bot nigdy nie powtarza cudzych haseł, kluczy ani danych osobowych. Jedyny wyjątek: odrzucone prośby z priv trafiają prywatnie do właściciela kanału (`owner`, patrz wyżej).
-- **Bezpieczeństwo społecznościowe**: żadnego mobbingu, mowy nienawiści ani dyskryminacji — żarty tylko lekkie; w toksycznych rozmowach bot nie dokłada dramatyzmu.
-- **Nie-ekspert**: w kwestiach zdrowia, prawa i finansów bot jasno komunikuje, że to tylko luźna opinia z czatu — nie diagnozuje ani nie doradza.
-- **Brak nielegalnych/niebezpiecznych działań** i **żadnych zmyślonych faktów** ("nie wiem” zamiast konfabulacji).
-- **Brak obietnic poza czatem**: bot nie obiecuje, że coś zapamięta na później lub wykona.
-- **Reakcja na kryzys**: przy wzmiankach o samookaleczaniu/myślach samobójczych (guard `SELFHARM_RE`, gdy ktoś woła bota lub na priv) bot nie wywołuje modelu, tylko odpisuje troskliwie z numerami: telefon zaufania **116 123** (całą dobę) i **112** w nagłych przypadkach.
-- **Tematy zaczepek**: `ENGAGE_PROMPT` zabrania zaczepiać o zdrowie psychiczne, tragedie, politykę, religię i kłótnie — tylko lekkie, neutralne tematy (wyjątek: `topic` kanału). Polityka i religia są dozwolone tylko wtedy, gdy ktoś na kanale właśnie o nich pisze (albo są tematem kanału, `topic`). Model nie zawsze się tego trzyma, więc zaczepka o tragedii albo o polityce czy religii, o których nikt nie pisał, nie jest wysyłana. Gdy model sam zacznie zaczepkę od imienia osoby („Alisha, jak tam…”), bot je wycina, żeby nick nie padł dwa razy.
-- **Religia**: zawsze z szacunkiem — bez żartów z wiary, dwuznaczności i oceniania czyichś przekonań.
-- **Polityka i religia tylko za innymi**: bot sam nie zaczyna tych tematów. Może o nich mówić, gdy ktoś inny pisał o nich w ostatnich 10 wiadomościach (`RAISED_TOPIC_LOOKBACK` w `responder.py`) albo gdy są tematem kanału (`topic`). Odpowiedź, która mimo to wprowadza politykę lub religię, jest generowana jeszcze raz z poprawką (`UNRAISED_TOPIC_CORRECTION`); gdy i druga ją wprowadza, bot przy wołaniu odpowiada gotową linią w roli, a przy wtrącaniu się nic nie pisze. Polityczne nagłówki z newsów trafiają tylko do rozmów, które już są o polityce.
+- **Privacy**: the content of private conversations never reaches a channel (separate buffers per conversation), and the bot never repeats other people's passwords, keys or personal data. The only exception: rejected requests from private messages go privately to the channel owner (`owner`, see above).
+- **Community safety**: no bullying, hate speech or discrimination, only light jokes; in toxic conversations the bot does not add drama.
+- **Not an expert**: on health, law and finance the bot makes clear that it is only a casual opinion from a chat; it does not diagnose or advise.
+- **No illegal or dangerous actions** and **no made-up facts** ("I don't know" instead of confabulation).
+- **No promises beyond the chat**: the bot does not promise to remember something for later or to do something.
+- **Responding to a crisis**: on mentions of self-harm or suicidal thoughts (the `SELFHARM_RE` guard, when someone calls the bot or in a private message), the bot does not call the model; it replies with care and with the numbers: the Polish helpline **116 123** (around the clock) and **112** in an emergency.
+- **Topics of opening lines**: `ENGAGE_PROMPT` forbids opening lines about mental health, tragedies, politics, religion and quarrels; only light, neutral topics (exception: the channel's `topic`). Politics and religion are allowed only when someone on the channel is writing about them right now (or they are the channel's `topic`). The model does not always stick to this, so an opening line about a tragedy, or about politics or religion nobody was writing about, is not sent. When the model itself starts an opening line with the person's name ("Alisha, jak tam…", "Alisha, how's…"), the bot cuts it out so the nick does not appear twice.
+- **Religion**: always with respect: no jokes about faith, no double meanings and no judging anyone's beliefs.
+- **Politics and religion only after others**: the bot does not start these topics itself. It may talk about them when someone else wrote about them in the last 10 messages (`RAISED_TOPIC_LOOKBACK` in `responder.py`) or when they are the channel's topic (`topic`). A reply that brings in politics or religion anyway is generated once more with a correction (`UNRAISED_TOPIC_CORRECTION`); when the second one brings it in too, the bot answers with a ready-made in-character line when called, and writes nothing when joining in. Political news headlines go only into conversations that are already about politics.
 
-## Testy
+## Tests
 
 ```
 python3 -m unittest discover -s tests -t .
